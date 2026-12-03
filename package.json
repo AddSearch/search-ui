@@ -96,7 +96,7 @@
     "@babel/cli": {
       "chokidar": "4.0.3"
     },
-    "minimatch": "11.0.7",
+    "minimatch": "11.0.8",
     "glob": "14.0.6"
   }
 }
