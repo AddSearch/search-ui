@@ -134,6 +134,17 @@ describe('quicklinks', () => {
       assert.strictEqual(m.warnings[0].type, 'duplicate');
     });
 
+    it('treats object property names as ordinary terms', () => {
+      const m = matcherFromText(
+        '{"constructor": "https://example.com/c", "__proto__": "https://example.com/p", "toString": "https://example.com/t"}'
+      );
+      assert.deepStrictEqual(m.errors, []);
+      assert.strictEqual(m.lookup('constructor').url, 'https://example.com/c');
+      assert.strictEqual(m.lookup('__proto__').url, 'https://example.com/p');
+      assert.strictEqual(m.lookup('tostring').url, 'https://example.com/t');
+      assert.strictEqual(m.lookup('hasownproperty'), null);
+    });
+
     it('accepts an empty configuration', () => {
       const m = matcherFromText('{}');
       assert.strictEqual(m.size, 0);
@@ -243,6 +254,52 @@ describe('quicklinks', () => {
       );
       assert.strictEqual(proceeded, 0);
       assert.strictEqual(s.navigations.length, 1);
+    });
+
+    it('accepts submits again after the redirect lock times out', (done) => {
+      const navigations = [];
+      const ql = createQuicklinks(CONFIG, {
+        redirectLockMs: 10,
+        navigate: (url) => navigations.push(url)
+      });
+      ql.intercept('library', () => {});
+      setTimeout(() => {
+        let proceeded = 0;
+        ql.intercept('weather', () => proceeded++);
+        assert.strictEqual(proceeded, 1);
+        done();
+      }, 30);
+    });
+
+    it('releases the lock when the page comes back from the back-forward cache', () => {
+      const s = setup(CONFIG);
+      let proceeded = 0;
+      s.ql.intercept('library', () => {});
+      const e = new window.Event('pageshow');
+      e.persisted = true;
+      window.dispatchEvent(e);
+      s.ql.intercept('weather', () => proceeded++);
+      assert.strictEqual(proceeded, 1);
+    });
+
+    it('keeps the lock on a normal pageshow', () => {
+      const s = setup(CONFIG);
+      let proceeded = 0;
+      s.ql.intercept('library', () => {});
+      const e = new window.Event('pageshow');
+      e.persisted = false;
+      window.dispatchEvent(e);
+      s.ql.intercept('weather', () => proceeded++);
+      assert.strictEqual(proceeded, 0);
+    });
+
+    it('releases the lock after a same-page (#hash) destination', () => {
+      const s = setup(CONFIG);
+      let proceeded = 0;
+      s.ql.intercept('library', () => {});
+      window.dispatchEvent(new window.Event('hashchange'));
+      s.ql.intercept('weather', () => proceeded++);
+      assert.strictEqual(proceeded, 1);
     });
 
     it('a redirect still happens if analytics throws', () => {

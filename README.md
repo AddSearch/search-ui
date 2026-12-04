@@ -152,6 +152,16 @@ var searchui = new AddSearchUI(client, { quicklinks: '/quicklinks.json' });
   event with `numberOfResults: 1` and the analytics tag `quicklink`. `collectAnalytics`,
   `analyticsKeywordInterceptor` and `analyticsCallback` apply. The callback receives an extra
   `quicklink` field with the destination URL.
+- **Other settings:** a Quicklink is checked before anything else, so it wins over
+  `fieldForInstantRedirect`, and AI answers and segmented searches don't run for it. A search field
+  with `disableSearch` still redirects on a Quicklink keyword. `minLengthToShowResults` doesn't
+  apply, so short terms like `faq` work. With several `AddSearchUI` instances on one page, each one
+  loads the file.
+- **Hosting the file:** a file on another domain needs CORS headers, and a Content Security Policy
+  must allow it in `connect-src`. Browsers may cache the file, so edits can take a while to reach
+  visitors unless the file is served with a short cache time.
+- **Term names:** any text works as a term, also `constructor` or `toString`. A `__proto__` term
+  works only in the JSON file: in a JavaScript object literal, `__proto__` sets the prototype.
 
 ## Components
 

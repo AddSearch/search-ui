@@ -18,6 +18,10 @@
 
 export const QUICKLINKS_ANALYTICS_TAG = 'quicklink';
 const LOAD_TIMEOUT_MS = 3000;
+// After a redirect, further submits are ignored for this long (double Enter,
+// keydown + click). The lock is also released when the page is shown again from
+// the back-forward cache, or when the destination was on the same page (#hash).
+const REDIRECT_LOCK_MS = 1000;
 
 // Absolute http(s) URL, no credentials, no whitespace. Unicode host names allowed.
 const VALID_URL = /^https?:\/\/[^\s/?#@\\:]+(:\d{1,5})?([/?#][^\s]*)?$/i;
@@ -102,9 +106,10 @@ export function createMatcher(input) {
   const entries = Array.isArray(input) ? input : Object.keys(input || {}).map((k) => [k, input[k]]);
   const errors = [];
   const warnings = [];
-  const table = {};
-  const keysByTerm = {};
-  const conflicted = {};
+  // No prototype: terms like "constructor" or "__proto__" must be plain keys.
+  const table = Object.create(null);
+  const keysByTerm = Object.create(null);
+  const conflicted = Object.create(null);
 
   entries.forEach(([key, value]) => {
     const term = normalize(key);
@@ -196,7 +201,7 @@ export function xhrLoader(url, timeoutMs, callback) {
  * Quicklinks controller used by Search UI components.
  *
  * @param setting   the `quicklinks` setting (object, URL string, or undefined)
- * @param options   { load, timeoutMs, navigate, onRedirect, log }
+ * @param options   { load, timeoutMs, redirectLockMs, navigate, onRedirect, log }
  */
 export function createQuicklinks(setting, options) {
   const opts = options || {};
@@ -205,6 +210,27 @@ export function createQuicklinks(setting, options) {
   let matcher = null; // null while loading
   let pending = null; // latest held submit: { keyword, proceed, redirectOpts }
   let redirecting = false;
+  let lockTimer = null;
+  const lockMs = typeof opts.redirectLockMs === 'number' ? opts.redirectLockMs : REDIRECT_LOCK_MS;
+
+  function unlock() {
+    redirecting = false;
+    if (lockTimer !== null) {
+      clearTimeout(lockTimer);
+      lockTimer = null;
+    }
+  }
+
+  function lock() {
+    unlock();
+    redirecting = true;
+    lockTimer = setTimeout(unlock, lockMs);
+  }
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pageshow', (e) => e.persisted && unlock());
+    window.addEventListener('hashchange', unlock);
+  }
 
   const controller = {
     enabled: setting !== undefined && setting !== null && setting !== false,
@@ -245,7 +271,7 @@ export function createQuicklinks(setting, options) {
       proceed();
       return false;
     }
-    redirecting = true;
+    lock();
     try {
       controller.onRedirect(keyword.trim(), hit);
       if (redirectOpts && redirectOpts.beforeRedirect) redirectOpts.beforeRedirect();
