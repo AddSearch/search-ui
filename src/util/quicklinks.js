@@ -1,0 +1,295 @@
+/* global window */
+/**
+ * Quicklinks: send the visitor straight to a configured URL when a submitted search
+ * keyword matches a configured term, instead of showing search results.
+ *
+ * Setting (Search UI configuration object):
+ *   quicklinks: { "search term": "https://destination", ... }   // inline object
+ *   quicklinks: "/path/to/quicklinks.json"                       // loaded at start
+ *
+ * Matching is exact on the whole keyword after normalizing (Unicode NFC, trim,
+ * collapse inner whitespace, lowercase). Only explicit submits are checked:
+ * search field Enter/button, mouse pick of an autocomplete suggestion, and the
+ * keyword a results page reads from the URL or session storage at load.
+ * Search-as-you-type, pagination, filters, sorting and searchui.search() never redirect.
+ *
+ * Written without fetch, URL or Promise to keep the browser support of the library.
+ */
+
+export const QUICKLINKS_ANALYTICS_TAG = 'quicklink';
+const LOAD_TIMEOUT_MS = 3000;
+
+// Absolute http(s) URL, no credentials, no whitespace. Unicode host names allowed.
+const VALID_URL = /^https?:\/\/[^\s/?#@\\:]+(:\d{1,5})?([/?#][^\s]*)?$/i;
+
+export function normalize(text) {
+  if (typeof text !== 'string') return '';
+  const nfc = typeof text.normalize === 'function' ? text.normalize('NFC') : text;
+  return nfc.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function validateUrl(value) {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  return VALID_URL.test(url) ? url : null;
+}
+
+/**
+ * Parse JSON text and return the top-level object's entries in order, including
+ * duplicate keys (JSON.parse keeps only the last one). Throws on malformed JSON
+ * or a top level that is not an object.
+ */
+export function parseEntries(text) {
+  const parsed = JSON.parse(text);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new SyntaxError('Quicklinks configuration must be a JSON object');
+  }
+  const entries = [];
+  let i = 0;
+  const ws = () => {
+    while (/\s/.test(text.charAt(i))) i++;
+  };
+  const readString = () => {
+    const start = i;
+    i++;
+    while (text.charAt(i) !== '"') i += text.charAt(i) === '\\' ? 2 : 1;
+    i++;
+    return JSON.parse(text.slice(start, i));
+  };
+  const skipValue = () => {
+    const start = i;
+    let depth = 0;
+    while (i < text.length) {
+      const c = text.charAt(i);
+      if (c === '"') {
+        readString();
+        continue;
+      }
+      if (c === '{' || c === '[') depth++;
+      else if (c === '}' || c === ']') {
+        if (depth === 0) break;
+        depth--;
+      } else if (c === ',' && depth === 0) break;
+      i++;
+    }
+    return JSON.parse(text.slice(start, i));
+  };
+  ws();
+  i++;
+  ws();
+  while (text.charAt(i) !== '}') {
+    const key = readString();
+    ws();
+    i++;
+    ws();
+    entries.push([key, skipValue()]);
+    ws();
+    if (text.charAt(i) === ',') {
+      i++;
+      ws();
+    }
+  }
+  return entries;
+}
+
+/**
+ * Build a matcher from entries ([[term, url], ...]) or a plain object.
+ * - Empty terms and invalid URLs are rejected (errors).
+ * - Same normalized term, same URL: kept once (warning).
+ * - Same normalized term, different URLs: the term is disabled (error).
+ */
+export function createMatcher(input) {
+  const entries = Array.isArray(input) ? input : Object.keys(input || {}).map((k) => [k, input[k]]);
+  const errors = [];
+  const warnings = [];
+  const table = {};
+  const keysByTerm = {};
+  const conflicted = {};
+
+  entries.forEach(([key, value]) => {
+    const term = normalize(key);
+    if (term === '') {
+      errors.push({ type: 'empty-term', key });
+      return;
+    }
+    const url = validateUrl(value);
+    if (url === null) {
+      errors.push({ type: 'invalid-url', key, value });
+      return;
+    }
+    if (conflicted[term]) {
+      errors.push({ type: 'conflict', term, keys: [key], urls: [url] });
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(table, term)) {
+      table[term] = url;
+      keysByTerm[term] = [key];
+    } else if (table[term] === url) {
+      keysByTerm[term].push(key);
+      warnings.push({ type: 'duplicate', term, keys: keysByTerm[term].slice(), url });
+    } else {
+      errors.push({
+        type: 'conflict',
+        term,
+        keys: keysByTerm[term].concat([key]),
+        urls: [table[term], url]
+      });
+      delete table[term];
+      conflicted[term] = true;
+    }
+  });
+
+  const terms = Object.keys(table);
+  return {
+    lookup(keyword) {
+      const term = normalize(keyword);
+      if (term === '' || !Object.prototype.hasOwnProperty.call(table, term)) return null;
+      return { term, url: table[term] };
+    },
+    size: terms.length,
+    terms,
+    errors,
+    warnings
+  };
+}
+
+export function matcherFromText(text) {
+  let entries;
+  try {
+    entries = parseEntries(text);
+  } catch (e) {
+    const m = createMatcher([]);
+    m.errors.push({ type: 'malformed-json', message: e.message });
+    return m;
+  }
+  return createMatcher(entries);
+}
+
+/**
+ * Default loader: XMLHttpRequest with a timeout. Calls back exactly once with
+ * (errorObject | null, responseText).
+ */
+export function xhrLoader(url, timeoutMs, callback) {
+  let done = false;
+  const finish = (err, text) => {
+    if (done) return;
+    done = true;
+    callback(err, text);
+  };
+  try {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.timeout = timeoutMs;
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) finish(null, xhr.responseText);
+      else finish({ type: 'load-failed', url, status: xhr.status });
+    };
+    xhr.onerror = () => finish({ type: 'load-failed', url });
+    xhr.ontimeout = () => finish({ type: 'load-timeout', url, timeoutMs });
+    xhr.send();
+  } catch (e) {
+    finish({ type: 'load-failed', url, message: String(e && e.message) });
+  }
+}
+
+/**
+ * Quicklinks controller used by Search UI components.
+ *
+ * @param setting   the `quicklinks` setting (object, URL string, or undefined)
+ * @param options   { load, timeoutMs, navigate, onRedirect, log }
+ */
+export function createQuicklinks(setting, options) {
+  const opts = options || {};
+  const load = opts.load || xhrLoader;
+  const log = opts.log || (() => {});
+  let matcher = null; // null while loading
+  let pending = null; // latest held submit: { keyword, proceed, redirectOpts }
+  let redirecting = false;
+
+  const controller = {
+    enabled: setting !== undefined && setting !== null && setting !== false,
+    navigate:
+      opts.navigate ||
+      ((url, replace) => (replace ? window.location.replace(url) : window.location.assign(url))),
+    onRedirect: opts.onRedirect || (() => {}),
+    get matcher() {
+      return matcher;
+    },
+
+    /**
+     * Check a submitted keyword. Calls `proceed()` (the normal search or the
+     * results page redirect) when there is no Quicklink. If the configuration is
+     * still loading, waits; only the latest submit made while loading is acted on.
+     *
+     * @return true if handled as a Quicklink or held, false if `proceed` was called
+     */
+    intercept(keyword, proceed, redirectOpts) {
+      if (redirecting) return true;
+      if (!controller.enabled || typeof keyword !== 'string' || normalize(keyword) === '') {
+        proceed();
+        return false;
+      }
+      if (matcher === null) {
+        pending = { keyword, proceed, redirectOpts };
+        log('held', { keyword });
+        return true;
+      }
+      return decide(keyword, proceed, redirectOpts);
+    }
+  };
+
+  function decide(keyword, proceed, redirectOpts) {
+    const hit = matcher.lookup(keyword);
+    log('check', { keyword, match: hit && hit.url });
+    if (!hit) {
+      proceed();
+      return false;
+    }
+    redirecting = true;
+    try {
+      controller.onRedirect(keyword.trim(), hit);
+      if (redirectOpts && redirectOpts.beforeRedirect) redirectOpts.beforeRedirect();
+    } catch (e) {
+      log('onRedirect-error', { message: String(e && e.message) });
+    }
+    controller.navigate(hit.url, !!(redirectOpts && redirectOpts.replace));
+    return true;
+  }
+
+  function ready(m) {
+    matcher = m;
+    if (m.errors.length > 0 || m.warnings.length > 0) {
+      console.warn('AddSearch Search UI: problems in quicklinks configuration', {
+        errors: m.errors,
+        warnings: m.warnings
+      });
+    }
+    if (pending) {
+      const p = pending;
+      pending = null;
+      decide(p.keyword, p.proceed, p.redirectOpts);
+    }
+  }
+
+  if (!controller.enabled) {
+    matcher = createMatcher([]);
+  } else if (typeof setting === 'string') {
+    load(setting, opts.timeoutMs || LOAD_TIMEOUT_MS, (err, text) => {
+      if (err) {
+        const m = createMatcher([]);
+        m.errors.push(err);
+        ready(m);
+      } else {
+        ready(matcherFromText(text));
+      }
+    });
+  } else if (typeof setting === 'object' && !Array.isArray(setting)) {
+    ready(createMatcher(setting));
+  } else {
+    const m = createMatcher([]);
+    m.errors.push({ type: 'invalid-setting', message: 'quicklinks must be an object or a URL' });
+    ready(m);
+  }
+
+  return controller;
+}

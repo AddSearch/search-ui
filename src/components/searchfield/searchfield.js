@@ -28,8 +28,9 @@ const KEYCODES = {
 };
 
 export default class SearchField {
-  constructor(client, reduxStore, conf, matchAllQueryWhenSearchFieldEmpty, onSearch) {
+  constructor(client, reduxStore, conf, matchAllQueryWhenSearchFieldEmpty, onSearch, quicklinks) {
     this.client = client;
+    this.quicklinks = quicklinks;
     this.reduxStore = reduxStore;
     this.conf = conf;
     this.matchAllQuery = matchAllQueryWhenSearchFieldEmpty;
@@ -262,7 +263,13 @@ export default class SearchField {
     }
     store.dispatch(autocompleteHideAndDropRendering());
     store.dispatch(setKeyword(keyword, true, null, false));
-    this.redirectOrSearch(keyword);
+
+    // A Quicklink keyword goes straight to its URL, also from a search field on another page
+    if (this.quicklinks && keyword !== MATCH_ALL_QUERY) {
+      this.quicklinks.intercept(keyword, () => this.redirectOrSearch(keyword));
+    } else {
+      this.redirectOrSearch(keyword);
+    }
   }
 
   render(preDefinedKeyword) {
