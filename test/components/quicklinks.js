@@ -228,6 +228,33 @@ describe('quicklinks in Search UI', () => {
       });
     });
 
+    it('back/forward (popstate) to a Quicklink keyword searches instead of redirecting', () => {
+      const { ui, calls, navigations } = createUI({ quicklinks: QUICKLINKS });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      setUrl('?search=pricing');
+      window.onpopstate({});
+      assert.deepStrictEqual(navigations, []);
+      assert.deepStrictEqual(calls.search, ['pricing']);
+    });
+
+    it('clears the stored keyword even if analyticsCallback throws', () => {
+      sessionStorage.setItem('addsearch-searchParameters', JSON.stringify({ search: 'github' }));
+      const { ui, navigations } = createUI({
+        quicklinks: QUICKLINKS,
+        searchPersistence: 'session-storage',
+        analyticsCallback: () => {
+          throw new Error('callback failed');
+        }
+      });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.strictEqual(navigations.length, 1);
+      assert.deepStrictEqual(JSON.parse(sessionStorage.getItem('addsearch-searchParameters')), {});
+    });
+
     it('matchAllQuery start-up is not affected', () => {
       const { ui, calls, navigations } = createUI({
         quicklinks: { '*': 'https://example.com/' },

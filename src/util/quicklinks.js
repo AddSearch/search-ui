@@ -23,8 +23,10 @@ const LOAD_TIMEOUT_MS = 3000;
 // the back-forward cache, or when the destination was on the same page (#hash).
 const REDIRECT_LOCK_MS = 1000;
 
-// Absolute http(s) URL, no credentials, no whitespace. Unicode host names allowed.
-const VALID_URL = /^https?:\/\/[^\s/?#@\\:]+(:\d{1,5})?([/?#][^\s]*)?$/i;
+// Absolute http(s) URL, no credentials, no whitespace. Unicode host names and
+// bracketed IPv6 hosts allowed. The port range is checked in validateUrl.
+const VALID_URL =
+  /^https?:\/\/(?:[^\s/?#@\\:[\]]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?(?:[/?#][^\s]*)?$/i;
 
 export function normalize(text) {
   if (typeof text !== 'string') return '';
@@ -35,7 +37,9 @@ export function normalize(text) {
 export function validateUrl(value) {
   if (typeof value !== 'string') return null;
   const url = value.trim();
-  return VALID_URL.test(url) ? url : null;
+  const m = VALID_URL.exec(url);
+  if (!m || (m[1] !== undefined && Number(m[1]) > 65535)) return null;
+  return url;
 }
 
 /**
@@ -242,6 +246,11 @@ export function createQuicklinks(setting, options) {
       return matcher;
     },
 
+    /** Drop a submit held while loading, when a newer one bypasses intercept(). */
+    cancelPending() {
+      pending = null;
+    },
+
     /**
      * Check a submitted keyword. Calls `proceed()` (the normal search or the
      * results page redirect) when there is no Quicklink. If the configuration is
@@ -252,6 +261,7 @@ export function createQuicklinks(setting, options) {
     intercept(keyword, proceed, redirectOpts) {
       if (redirecting) return true;
       if (!controller.enabled || typeof keyword !== 'string' || normalize(keyword) === '') {
+        pending = null; // a newer submit replaces one held while loading
         proceed();
         return false;
       }
@@ -272,11 +282,16 @@ export function createQuicklinks(setting, options) {
       return false;
     }
     lock();
+    // Analytics and cleanup run independently: a failing one must not skip the other.
     try {
       controller.onRedirect(keyword.trim(), hit);
-      if (redirectOpts && redirectOpts.beforeRedirect) redirectOpts.beforeRedirect();
     } catch (e) {
       log('onRedirect-error', { message: String(e && e.message) });
+    }
+    try {
+      if (redirectOpts && redirectOpts.beforeRedirect) redirectOpts.beforeRedirect();
+    } catch (e) {
+      log('beforeRedirect-error', { message: String(e && e.message) });
     }
     controller.navigate(hit.url, !!(redirectOpts && redirectOpts.replace));
     return true;

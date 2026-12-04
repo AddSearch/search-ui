@@ -101,6 +101,8 @@ export default class AddSearchUI {
 
     // Handle browser history if the user is on a results page (i,e. not just a search field on any page)
     if (this.shouldInitializeFromBrowserHistory) {
+      // Quicklinks apply to the keyword read on page load, not to back/forward (popstate)
+      let isPageLoad = true;
       initFromUrlOrBrowserStorage(
         this.client,
         this.reduxStore,
@@ -123,7 +125,7 @@ export default class AddSearchUI {
 
           // Keyword from the URL or session storage may be a Quicklink. Replace the
           // history entry so that the back button does not redirect again.
-          if (keyword === MATCH_ALL_QUERY) {
+          if (keyword === MATCH_ALL_QUERY || !isPageLoad) {
             search();
           } else {
             this.quicklinks.intercept(keyword, search, {
@@ -137,6 +139,7 @@ export default class AddSearchUI {
         this.settings.matchAllQuery,
         this.settings.baseFilters
       );
+      isPageLoad = false;
     }
 
     // FilterStateObserver to update client's filter object when any of the filters change

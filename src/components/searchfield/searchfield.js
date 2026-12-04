@@ -268,6 +268,7 @@ export default class SearchField {
     if (this.quicklinks && keyword !== MATCH_ALL_QUERY) {
       this.quicklinks.intercept(keyword, () => this.redirectOrSearch(keyword));
     } else {
+      if (this.quicklinks) this.quicklinks.cancelPending();
       this.redirectOrSearch(keyword);
     }
   }

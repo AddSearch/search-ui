@@ -62,7 +62,10 @@ describe('quicklinks', () => {
         'https://app.addsearch.com/',
         'http://intranet.example.com:8080/path?x=1#frag',
         'https://kääntäjä.fi/ohje',
-        'HTTPS://EXAMPLE.COM'
+        'HTTPS://EXAMPLE.COM',
+        'https://example.com:65535/',
+        'https://[2001:db8::1]/library',
+        'http://[::1]:8080/'
       ];
       urls.forEach((u) => assert.strictEqual(validateUrl(u), u, u));
       assert.strictEqual(validateUrl('  https://example.com/  '), 'https://example.com/');
@@ -81,6 +84,10 @@ describe('quicklinks', () => {
         userOnly: 'https://user@example.com/',
         backslash: 'https:\\\\evil.example.com',
         space: 'https://exa mple.com',
+        portTooHigh: 'https://example.com:65536/',
+        ipv6Creds: 'https://user@[2001:db8::1]/',
+        ipv6Unclosed: 'https://[2001:db8::1/',
+        bracketInHost: 'https://exa[mple.com/',
         empty: '',
         number: 42,
         obj: { url: 'https://example.com' },
@@ -346,6 +353,26 @@ describe('quicklinks', () => {
         s.ql.intercept('weather', () => done.push('weather'));
         respond(null, JSON.stringify(CONFIG));
         assert.deepStrictEqual(done, ['weather']);
+        assert.deepStrictEqual(s.navigations, []);
+      });
+
+      it('an empty submit replaces a submit held while loading', () => {
+        let respond;
+        const s = setup('/quicklinks.json', (url, timeout, cb) => (respond = cb));
+        const done = [];
+        s.ql.intercept('library', () => done.push('library'));
+        s.ql.intercept('', () => done.push('empty'));
+        respond(null, JSON.stringify(CONFIG));
+        assert.deepStrictEqual(done, ['empty']);
+        assert.deepStrictEqual(s.navigations, []);
+      });
+
+      it('cancelPending() drops a submit held while loading', () => {
+        let respond;
+        const s = setup('/quicklinks.json', (url, timeout, cb) => (respond = cb));
+        s.ql.intercept('library', () => {});
+        s.ql.cancelPending();
+        respond(null, JSON.stringify(CONFIG));
         assert.deepStrictEqual(s.navigations, []);
       });
 
