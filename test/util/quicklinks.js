@@ -82,7 +82,10 @@ describe('quicklinks', () => {
         'HTTPS://EXAMPLE.COM',
         'https://example.com:65535/',
         'https://[2001:db8::1]/library',
-        'http://[::1]:8080/'
+        'http://[::1]:8080/',
+        'https://[::]/',
+        'https://[2001:0db8:0000:0000:0000:ff00:0042:8329]/',
+        'https://[::ffff:192.0.2.128]/'
       ];
       urls.forEach((u) => assert.strictEqual(validateUrl(u), u, u));
       assert.strictEqual(validateUrl('  https://example.com/  '), 'https://example.com/');
@@ -104,6 +107,14 @@ describe('quicklinks', () => {
         portTooHigh: 'https://example.com:65536/',
         ipv6Creds: 'https://user@[2001:db8::1]/',
         ipv6Unclosed: 'https://[2001:db8::1/',
+        ipv6TripleColon: 'https://[:::]/library',
+        ipv6TwoDoubleColons: 'https://[1::2::3]/',
+        ipv6TooManyGroups: 'https://[1:2:3:4:5:6:7:8:9]/',
+        ipv6TooFewGroups: 'https://[1:2:3]/',
+        ipv6LongGroup: 'https://[12345::1]/',
+        ipv6LeadingColon: 'https://[:1::2]/',
+        ipv6BadIPv4: 'https://[::ffff:300.0.2.128]/',
+        ipv6Empty: 'https://[]/',
         bracketInHost: 'https://exa[mple.com/',
         empty: '',
         number: 42,

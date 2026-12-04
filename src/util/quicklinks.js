@@ -24,9 +24,30 @@ const LOAD_TIMEOUT_MS = 3000;
 const REDIRECT_LOCK_MS = 1000;
 
 // Absolute http(s) URL, no credentials, no whitespace. Unicode host names and
-// bracketed IPv6 hosts allowed. The port range is checked in validateUrl.
+// bracketed IPv6 hosts allowed. IPv6 syntax and the port range are checked in
+// validateUrl. Groups: 1 = IPv6 address, 2 = port.
 const VALID_URL =
-  /^https?:\/\/(?:[^\s/?#@\\:[\]]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?(?:[/?#][^\s]*)?$/i;
+  /^https?:\/\/(?:[^\s/?#@\\:[\]]+|\[([0-9a-f:.]+)\])(?::(\d{1,5}))?(?:[/?#][^\s]*)?$/i;
+const IPV4_TAIL =
+  /^(.*:)((?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})$/;
+const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
+
+// IPv6 text forms (RFC 4291 section 2.2), without the URL API for older browsers.
+export function isValidIPv6(address) {
+  let text = address;
+  if (text.indexOf('.') !== -1) {
+    // An IPv4 address at the end takes the place of the last two groups
+    const v4 = IPV4_TAIL.exec(text);
+    if (!v4) return false;
+    text = v4[1] + '0:0';
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return false;
+  const groupsOf = (part) => (part === '' ? [] : part.split(':'));
+  const groups = groupsOf(halves[0]).concat(halves.length === 2 ? groupsOf(halves[1]) : []);
+  if (!groups.every((g) => HEX_GROUP.test(g))) return false;
+  return halves.length === 2 ? groups.length <= 7 : groups.length === 8;
+}
 
 export function normalize(text) {
   if (typeof text !== 'string') return '';
@@ -38,7 +59,9 @@ export function validateUrl(value) {
   if (typeof value !== 'string') return null;
   const url = value.trim();
   const m = VALID_URL.exec(url);
-  if (!m || (m[1] !== undefined && Number(m[1]) > 65535)) return null;
+  if (!m) return null;
+  if (m[1] !== undefined && !isValidIPv6(m[1])) return null;
+  if (m[2] !== undefined && Number(m[2]) > 65535) return null;
   return url;
 }
 
