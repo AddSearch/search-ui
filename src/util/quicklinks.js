@@ -35,7 +35,7 @@ const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
 // IPv6 text forms (RFC 4291 section 2.2), without the URL API for older browsers.
 export function isValidIPv6(address) {
   let text = address;
-  if (text.indexOf('.') !== -1) {
+  if (text.includes('.')) {
     // An IPv4 address at the end takes the place of the last two groups
     const v4 = IPV4_TAIL.exec(text);
     if (!v4) return false;
