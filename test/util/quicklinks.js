@@ -15,6 +15,23 @@ const CONFIG = {
   'contact': 'https://example.com/contact'
 };
 
+const silence = () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  return () => (console.warn = warn);
+};
+
+function setup(setting, load) {
+  const navigations = [];
+  const redirects = [];
+  const ql = createQuicklinks(setting, {
+    load,
+    navigate: (url, replace) => navigations.push([url, replace]),
+    onRedirect: (keyword, hit) => redirects.push([keyword, hit.url])
+  });
+  return { ql, navigations, redirects };
+}
+
 describe('quicklinks', () => {
   describe('matching', () => {
     it('matches the whole keyword only', () => {
@@ -82,7 +99,7 @@ describe('quicklinks', () => {
         noscheme: 'example.com',
         creds: 'https://user:pass@example.com/',
         userOnly: 'https://user@example.com/',
-        backslash: 'https:\\\\evil.example.com',
+        backslash: String.raw`https:\\evil.example.com`,
         space: 'https://exa mple.com',
         portTooHigh: 'https://example.com:65536/',
         ipv6Creds: 'https://user@[2001:db8::1]/',
@@ -93,7 +110,7 @@ describe('quicklinks', () => {
         obj: { url: 'https://example.com' },
         nul: null
       };
-      const m = createMatcher(Object.assign({}, bad, { good: 'https://example.com/' }));
+      const m = createMatcher({ ...bad, good: 'https://example.com/' });
       assert.strictEqual(m.size, 1);
       assert.strictEqual(m.errors.length, Object.keys(bad).length);
       m.errors.forEach((e) => assert.strictEqual(e.type, 'invalid-url'));
@@ -177,8 +194,7 @@ describe('quicklinks', () => {
     });
 
     it('parses escapes and nested values', () => {
-      const text =
-        '{"say \\"hi\\"": "https://example.com/hi", "nested": {"x": [1, {"y": "}"}]}, "b,c": "https://example.com/bc"}';
+      const text = String.raw`{"say \"hi\"": "https://example.com/hi", "nested": {"x": [1, {"y": "}"}]}, "b,c": "https://example.com/bc"}`;
       assert.deepStrictEqual(
         parseEntries(text).map((e) => e[0]),
         ['say "hi"', 'nested', 'b,c']
@@ -187,23 +203,6 @@ describe('quicklinks', () => {
   });
 
   describe('createQuicklinks', () => {
-    const silence = () => {
-      const warn = console.warn;
-      console.warn = () => {};
-      return () => (console.warn = warn);
-    };
-
-    function setup(setting, load) {
-      const navigations = [];
-      const redirects = [];
-      const ql = createQuicklinks(setting, {
-        load,
-        navigate: (url, replace) => navigations.push([url, replace]),
-        onRedirect: (keyword, hit) => redirects.push([keyword, hit.url])
-      });
-      return { ql, navigations, redirects };
-    }
-
     it('without the setting, always proceeds', () => {
       const s = setup(undefined);
       let proceeded = 0;

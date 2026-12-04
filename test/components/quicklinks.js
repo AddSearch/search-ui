@@ -54,6 +54,27 @@ function setUrl(search) {
   window.history.replaceState(null, '', '/' + search);
 }
 
+function clickSuggestion(keyword) {
+  const li = document.querySelector('#autocomplete [data-keyword="' + keyword + '"]');
+  assert.ok(li, 'suggestion "' + keyword + '" rendered');
+  li.onmousedown({ target: li });
+}
+
+function setupWithSuggestions() {
+  const r = createUI({ quicklinks: QUICKLINKS });
+  r.ui.searchField({ containerId: 'searchfield', autofocus: false });
+  r.ui.autocomplete({
+    containerId: 'autocomplete',
+    sources: [{ type: AUTOCOMPLETE_TYPE.SUGGESTIONS }]
+  });
+  r.ui.searchResults({ containerId: 'results' });
+  r.ui.start();
+  const field = getInput();
+  field.value = 'pri';
+  field.oninput({ target: field });
+  return r;
+}
+
 describe('quicklinks in Search UI', () => {
   beforeEach(() => {
     document.body.innerHTML =
@@ -150,27 +171,6 @@ describe('quicklinks in Search UI', () => {
   });
 
   describe('autocomplete', () => {
-    function clickSuggestion(keyword) {
-      const li = document.querySelector('#autocomplete [data-keyword="' + keyword + '"]');
-      assert.ok(li, 'suggestion "' + keyword + '" rendered');
-      li.onmousedown({ target: li });
-    }
-
-    function setupWithSuggestions() {
-      const r = createUI({ quicklinks: QUICKLINKS });
-      r.ui.searchField({ containerId: 'searchfield', autofocus: false });
-      r.ui.autocomplete({
-        containerId: 'autocomplete',
-        sources: [{ type: AUTOCOMPLETE_TYPE.SUGGESTIONS }]
-      });
-      r.ui.searchResults({ containerId: 'results' });
-      r.ui.start();
-      const field = getInput();
-      field.value = 'pri';
-      field.oninput({ target: field });
-      return r;
-    }
-
     it('clicking a Quicklink suggestion redirects without searching', () => {
       const { calls, navigations } = setupWithSuggestions();
       clickSuggestion('pricing');
@@ -278,7 +278,7 @@ describe('quicklinks in Search UI', () => {
       assert.deepStrictEqual(calls.stats, [
         { type: 'search', keyword: 'Pricing', data: { numberOfResults: 1 }, tag: 'quicklink' }
       ]);
-      assert.strictEqual(calls.tags[calls.tags.length - 1], 'site-tag');
+      assert.strictEqual(calls.tags.at(-1), 'site-tag');
     });
 
     it('respects collectAnalytics: false', () => {

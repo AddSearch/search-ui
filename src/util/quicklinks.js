@@ -130,7 +130,7 @@ export function createMatcher(input) {
       errors.push({ type: 'conflict', term, keys: [key], urls: [url] });
       return;
     }
-    if (!Object.prototype.hasOwnProperty.call(table, term)) {
+    if (!(term in table)) {
       table[term] = url;
       keysByTerm[term] = [key];
     } else if (table[term] === url) {
@@ -152,7 +152,7 @@ export function createMatcher(input) {
   return {
     lookup(keyword) {
       const term = normalize(keyword);
-      if (term === '' || !Object.prototype.hasOwnProperty.call(table, term)) return null;
+      if (term === '' || !(term in table)) return null;
       return { term, url: table[term] };
     },
     size: terms.length,
@@ -197,7 +197,7 @@ export function xhrLoader(url, timeoutMs, callback) {
     xhr.ontimeout = () => finish({ type: 'load-timeout', url, timeoutMs });
     xhr.send();
   } catch (e) {
-    finish({ type: 'load-failed', url, message: String(e && e.message) });
+    finish({ type: 'load-failed', url, message: String(e?.message) });
   }
 }
 
@@ -276,7 +276,7 @@ export function createQuicklinks(setting, options) {
 
   function decide(keyword, proceed, redirectOpts) {
     const hit = matcher.lookup(keyword);
-    log('check', { keyword, match: hit && hit.url });
+    log('check', { keyword, match: hit?.url });
     if (!hit) {
       proceed();
       return false;
@@ -286,14 +286,14 @@ export function createQuicklinks(setting, options) {
     try {
       controller.onRedirect(keyword.trim(), hit);
     } catch (e) {
-      log('onRedirect-error', { message: String(e && e.message) });
+      log('onRedirect-error', { message: String(e?.message) });
     }
     try {
-      if (redirectOpts && redirectOpts.beforeRedirect) redirectOpts.beforeRedirect();
+      redirectOpts?.beforeRedirect?.();
     } catch (e) {
-      log('beforeRedirect-error', { message: String(e && e.message) });
+      log('beforeRedirect-error', { message: String(e?.message) });
     }
-    controller.navigate(hit.url, !!(redirectOpts && redirectOpts.replace));
+    controller.navigate(hit.url, !!redirectOpts?.replace);
     return true;
   }
 
