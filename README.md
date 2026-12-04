@@ -157,6 +157,9 @@ var searchui = new AddSearchUI(client, { quicklinks: '/quicklinks.json' });
   with `disableSearch` still redirects on a Quicklink keyword. `minLengthToShowResults` doesn't
   apply, so short terms like `faq` work. With several `AddSearchUI` instances on one page, each one
   loads the file.
+- **Security:** whoever can edit the file decides where Quicklink keywords send visitors, so host it
+  on your own domain and protect it like your page's scripts. Visitors can only trigger the URLs in
+  the file; `javascript:`, `data:` and other non-`http(s)` URLs are rejected.
 - **Hosting the file:** a file on another domain needs CORS headers, and a Content Security Policy
   must allow it in `connect-src`. Browsers may cache the file, so edits can take a while to reach
   visitors unless the file is served with a short cache time.
