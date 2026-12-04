@@ -102,6 +102,7 @@ The configuration object can contain following values:
 | searchParameter             | String                     | "search"      | Name of the search parameter which is added to the URL, by default the library adds "?search="                                                                           |
 | updateBrowserHistory        | boolean                    | true          | Set this value to false for a second/third searchui's instance to prevent conflict in browser's URL                                                                      |
 | fieldForInstantRedirect     | String                     | n/a           | Checking if the search keyword is matching with any search result's custom field's value, then redirect users to the matched page. E.g. custom_fields.sku                |
+| quicklinks                  | object \| String           | n/a           | Send the visitor straight to a URL when a submitted keyword matches a configured term, without searching. An object or the URL of a JSON file. [Read more](#quicklinks)  |
 | hasAiAnswers                | String                     | false         | Enable fetching AI Answers API                                                                                                                                           |
 | searchPersistence           | "url" \| 'session-storage' | "url"         | Store historical search data in URL's GET parameter or in browser's session storage.                                                                                     |
 
@@ -110,6 +111,60 @@ After all UI components have been added to the SearchUI object, the start functi
 ```js
 searchui.start();
 ```
+
+### Quicklinks
+
+Quicklinks send the visitor straight to a page when they submit a chosen keyword, instead of showing
+search results. The destination can be any `http` or `https` URL, also one that is not in the index.
+
+```js
+var searchui = new AddSearchUI(client, {
+  quicklinks: {
+    'pricing': 'https://www.example.com/pricing/',
+    'prices': 'https://www.example.com/pricing/',
+    'contact us': 'https://www.example.com/contact/',
+    'customer portal': 'https://portal.example.com/'
+  }
+});
+```
+
+Or keep the terms in a separate JSON file with the same format:
+
+```js
+var searchui = new AddSearchUI(client, { quicklinks: '/quicklinks.json' });
+```
+
+- **Matching** is exact on the whole keyword, ignoring upper and lower case, spaces at the start and
+  end, and repeated spaces. `Contact  US` matches `contact us`, but `contact form` does not.
+- **When:** only explicit searches are checked: Enter or the search button, a mouse click on an
+  autocomplete suggestion, and a keyword that a results page reads from the URL or session storage
+  when it loads. Search-as-you-type, pagination, filters, sorting and `searchui.search()` never
+  redirect.
+- **Results page:** a keyword from the URL replaces the current history entry, so the browser's back
+  button does not redirect again. A search field with `searchResultsPageUrl` goes straight to the
+  Quicklink.
+- **Invalid entries** are skipped and reported in the browser console: URLs that are not absolute
+  `http`/`https` URLs (or that contain a username or password), empty terms, and terms that end up
+  the same after normalizing but point to different URLs. If the JSON file can't be loaded within 3
+  seconds, Quicklinks are off and search works as usual. A search submitted while the file is
+  loading waits for it.
+- **Analytics:** no search request is made for a Quicklink keyword, so Search UI sends a `search`
+  event with `numberOfResults: 1` and the analytics tag `quicklink`. `collectAnalytics`,
+  `analyticsKeywordInterceptor` and `analyticsCallback` apply. The callback receives an extra
+  `quicklink` field with the destination URL.
+- **Other settings:** a Quicklink is checked before anything else, so it wins over
+  `fieldForInstantRedirect`, and AI answers and segmented searches don't run for it. A search field
+  with `disableSearch` still redirects on a Quicklink keyword. `minLengthToShowResults` doesn't
+  apply, so short terms like `faq` work. With several `AddSearchUI` instances on one page, each one
+  loads the file.
+- **Security:** whoever can edit the file decides where Quicklink keywords send visitors, so host it
+  on your own domain and protect it like your page's scripts. Visitors can only trigger the URLs in
+  the file; `javascript:`, `data:` and other non-`http(s)` URLs are rejected.
+- **Hosting the file:** a file on another domain needs CORS headers, and a Content Security Policy
+  must allow it in `connect-src`. Browsers may cache the file, so edits can take a while to reach
+  visitors unless the file is served with a short cache time.
+- **Term names:** any text works as a term, also `constructor` or `toString`. A `__proto__` term
+  works only in the JSON file: in a JavaScript object literal, `__proto__` sets the prototype.
 
 ## Components
 

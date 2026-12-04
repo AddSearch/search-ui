@@ -34,6 +34,18 @@ function getSearchParametersFromSessionStorage() {
   return JSON.parse(sessionStorage.getItem(SESSION_STORAGE_SEARCH_PARAMETERS_KEY)) || {};
 }
 
+/**
+ * Remove the stored search keyword (used when a stored keyword redirected to a Quicklink,
+ * so that a later visit to the results page does not redirect again)
+ */
+export function clearSearchKeywordFromSessionStorage() {
+  const params = getSearchParametersFromSessionStorage();
+  if (params[HISTORY_PARAMETERS.SEARCH] !== undefined) {
+    delete params[HISTORY_PARAMETERS.SEARCH];
+    storeSearchParametersToSessionStorage(params);
+  }
+}
+
 // Set history right away or after a debounce delay
 export function setHistory(parameter, value, debounce, store) {
   const state = store.getState();
