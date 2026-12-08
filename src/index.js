@@ -82,9 +82,27 @@ export default class AddSearchUI {
         sendQuicklinkStats(this.client, keyword, hit.url, QUICKLINKS_ANALYTICS_TAG),
       log: (event, data) => this.log({ quicklinks: event, ...data })
     });
+
+    // Any newer search (search-as-you-type, filters, sorting, paging, searchui.search(),
+    // searchui.clear(), back/forward) replaces a submit held while the Quicklinks file loads
+    let searchCount = this.reduxStore.getState().search.searchCount;
+    this.reduxStore.subscribe(() => {
+      const count = this.reduxStore.getState().search.searchCount;
+      if (count !== searchCount) {
+        searchCount = count;
+        this.quicklinks.cancelPending();
+      }
+    });
   }
 
   start() {
+    // Where a keyword at page load came from, read before Search UI updates the history
+    const searchPersistence = this.reduxStore.getState().configuration.searchPersistence;
+    const origin = {
+      historyState: window.history.state,
+      submittedKeyword: searchPersistence === 'session-storage' ? takeSubmittedKeyword() : null
+    };
+
     this.initFromClientSettings();
 
     // Feed analytics manually with the sendStatsEvent function
@@ -105,11 +123,6 @@ export default class AddSearchUI {
     if (this.shouldInitializeFromBrowserHistory) {
       // Quicklinks apply to a new search read on page load, not to back/forward (popstate)
       let isPageLoad = true;
-      const searchPersistence = this.reduxStore.getState().configuration.searchPersistence;
-      const origin = {
-        historyState: window.history.state,
-        submittedKeyword: searchPersistence === 'session-storage' ? takeSubmittedKeyword() : null
-      };
       initFromUrlOrBrowserStorage(
         this.client,
         this.reduxStore,
@@ -188,11 +201,6 @@ export default class AddSearchUI {
     fieldForInstantRedirectGlobal,
     disableSearch
   ) {
-    // A newer search (search-as-you-type, searchui.search(), back/forward) replaces a
-    // submit held while the Quicklinks file loads
-    if (typeof keyword !== 'string' || !keyword.startsWith(WARMUP_QUERY_PREFIX)) {
-      this.quicklinks.cancelPending();
-    }
     if (!disableSearch) {
       this.reduxStore.dispatch(
         fetchSearchResultsStory(

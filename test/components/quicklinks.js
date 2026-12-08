@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import AddSearchUI from '../../src/index';
 import { AUTOCOMPLETE_TYPE } from '../../src/components/autocomplete';
+import { fetchSearchResultsStory } from '../../src/actions/search';
 
 const KEYCODE_ENTER = 13;
 const QUICKLINKS = {
@@ -8,12 +9,12 @@ const QUICKLINKS = {
   github: 'https://github.com/AddSearch'
 };
 
-function createClient() {
+function createClient(paging) {
   const calls = { search: [], stats: [], tags: [] };
   let analyticsTag = 'site-tag';
   const stubs = {
     getSettings: () => ({
-      paging: { page: 1, pageSize: 10, sortBy: 'relevance', sortOrder: 'desc' },
+      paging: { page: 1, pageSize: 10, sortBy: 'relevance', sortOrder: 'desc', ...paging },
       analyticsTag
     }),
     search: (keyword) => calls.search.push(keyword),
@@ -32,12 +33,12 @@ function createClient() {
   return { client, calls };
 }
 
-function createUI(settings) {
-  const { client, calls } = createClient();
+function createUI(settings, paging) {
+  const { client, calls } = createClient(paging);
   const ui = new AddSearchUI(client, settings);
   const navigations = [];
   ui.quicklinks.navigate = (url, replace) => navigations.push({ url, replace });
-  return { ui, calls, navigations };
+  return { ui, client, calls, navigations };
 }
 
 function getInput() {
@@ -285,6 +286,16 @@ describe('quicklinks in Search UI', () => {
       assert.deepStrictEqual(JSON.parse(sessionStorage.getItem('addsearch-searchParameters')), {});
     });
 
+    it('a new URL keyword redirects also when the client has a default sort order', () => {
+      // Search UI writes the sort parameter, and the keyword with it, to history.state first
+      setUrl('?search=pricing');
+      const { ui, navigations } = createUI({ quicklinks: QUICKLINKS }, { sortBy: 'date' });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.strictEqual(navigations.length, 1);
+    });
+
     it('a keyword Search UI saved on this page searches on reload or Back', () => {
       // e.g. search-as-you-type wrote ?search=pricing, then the visitor reloads or comes back
       window.history.replaceState({ search: 'pricing' }, '', '/?search=pricing');
@@ -415,6 +426,57 @@ describe('quicklinks in Search UI', () => {
 
       xhr.requests[0].respond(FILE);
       assert.deepStrictEqual(r.navigations, []);
+    });
+
+    it('redirects a page-load keyword held while loading', () => {
+      setUrl('?search=pricing');
+      const { navigations } = setupWithFile();
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, [
+        { url: 'https://www.addsearch.com/keyword-search-pricing/', replace: true }
+      ]);
+    });
+
+    it('a filter, sort or paging search replaces a submit held while loading', () => {
+      const { ui, client, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      // Filters, sorting, paging and load more dispatch this directly
+      ui.reduxStore.dispatch(
+        fetchSearchResultsStory(client, 'pricing', null, false, false, ui.reduxStore)
+      );
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+    });
+
+    it('a warm-up query does not replace a submit held while loading', () => {
+      const { ui, client, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      ui.reduxStore.dispatch(
+        fetchSearchResultsStory(client, '_addsearch_0.1', null, false, false, ui.reduxStore)
+      );
+
+      xhr.requests[0].respond(FILE);
+      assert.strictEqual(navigations.length, 1);
+    });
+
+    it('searchui.clear() replaces a submit held while loading', () => {
+      const { ui, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      ui.clear();
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+    });
+
+    it('back/forward to an entry without a keyword replaces a submit held while loading', () => {
+      const { navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      setUrl('');
+      window.dispatchEvent(new window.PopStateEvent('popstate', { state: null }));
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
     });
 
     it('back/forward replaces a page-load keyword held while loading', () => {

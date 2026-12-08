@@ -238,6 +238,11 @@ export function createQuicklinks(setting, options) {
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('pageshow', (e) => e.persisted && unlock());
     window.addEventListener('hashchange', unlock);
+    // Back/forward is a newer action than a submit held while loading, also when the
+    // restored entry has no keyword and no search runs
+    window.addEventListener('popstate', () => {
+      pending = null;
+    });
   }
 
   const controller = {
