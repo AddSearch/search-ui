@@ -190,7 +190,7 @@ export default class AddSearchUI {
   ) {
     // A newer search (search-as-you-type, searchui.search(), back/forward) replaces a
     // submit held while the Quicklinks file loads
-    if (typeof keyword !== 'string' || keyword.indexOf(WARMUP_QUERY_PREFIX) !== 0) {
+    if (typeof keyword !== 'string' || !keyword.startsWith(WARMUP_QUERY_PREFIX)) {
       this.quicklinks.cancelPending();
     }
     if (!disableSearch) {

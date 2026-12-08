@@ -74,6 +74,14 @@ function installFakeXhr() {
   return { requests, restore: () => (globalThis.XMLHttpRequest = original) };
 }
 
+function setupWithFile(extraSettings, fieldConf) {
+  const r = createUI({ quicklinks: '/quicklinks.json', ...extraSettings });
+  r.ui.searchField({ containerId: 'searchfield', autofocus: false, ...fieldConf });
+  r.ui.searchResults({ containerId: 'results' });
+  r.ui.start();
+  return r;
+}
+
 function clickSuggestion(keyword) {
   const li = document.querySelector('#autocomplete [data-keyword="' + keyword + '"]');
   assert.ok(li, 'suggestion "' + keyword + '" rendered');
@@ -342,14 +350,6 @@ describe('quicklinks in Search UI', () => {
     const FILE = JSON.stringify(QUICKLINKS);
     beforeEach(() => (xhr = installFakeXhr()));
     afterEach(() => xhr.restore());
-
-    function setupWithFile(extraSettings, fieldConf) {
-      const r = createUI({ quicklinks: '/quicklinks.json', ...extraSettings });
-      r.ui.searchField({ containerId: 'searchfield', autofocus: false, ...fieldConf });
-      r.ui.searchResults({ containerId: 'results' });
-      r.ui.start();
-      return r;
-    }
 
     it('loads the file and redirects a submit held while loading', () => {
       const { calls, navigations } = setupWithFile();
