@@ -137,17 +137,20 @@ var searchui = new AddSearchUI(client, { quicklinks: '/quicklinks.json' });
 - **Matching** is exact on the whole keyword, ignoring upper and lower case, spaces at the start and
   end, and repeated spaces. `Contact  US` matches `contact us`, but `contact form` does not.
 - **When:** only explicit searches are checked: Enter or the search button, a mouse click on an
-  autocomplete suggestion, and a keyword that a results page reads from the URL or session storage
-  when it loads. Search-as-you-type, pagination, filters, sorting and `searchui.search()` never
-  redirect.
-- **Results page:** a keyword from the URL replaces the current history entry, so the browser's back
-  button does not redirect again. A search field with `searchResultsPageUrl` goes straight to the
-  Quicklink.
+  autocomplete suggestion, and a new keyword that a results page reads from the URL or session
+  storage when it loads. Search-as-you-type, pagination, filters, sorting and `searchui.search()`
+  never redirect.
+- **Results page:** a keyword in the URL is new when it comes from a link, a bookmark or a search
+  field on another page. A keyword that Search UI saved on the page itself (for example with
+  search-as-you-type) shows results on reload and Back. With `searchPersistence: 'session-storage'`,
+  only a keyword sent by a search field with `searchResultsPageUrl` is new. A redirect from the
+  results page replaces the current history entry, so the browser's back button does not redirect
+  again. A search field with `searchResultsPageUrl` goes straight to the Quicklink.
 - **Invalid entries** are skipped and reported in the browser console: URLs that are not absolute
-  `http`/`https` URLs (or that contain a username or password), empty terms, and terms that end up
-  the same after normalizing but point to different URLs. If the JSON file can't be loaded within 3
-  seconds, Quicklinks are off and search works as usual. A search submitted while the file is
-  loading waits for it.
+  `http`/`https` URLs, that the browser can't parse, or that contain a username or password, empty
+  terms, and terms that end up the same after normalizing but point to different URLs. If the JSON
+  file can't be loaded within 3 seconds, Quicklinks are off and search works as usual. A search
+  submitted while the file is loading waits for it.
 - **Analytics:** no search request is made for a Quicklink keyword, so Search UI sends a `search`
   event with `numberOfResults: 1` and the analytics tag `quicklink`. `collectAnalytics`,
   `analyticsKeywordInterceptor` and `analyticsCallback` apply. The callback receives an extra

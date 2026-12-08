@@ -12,8 +12,6 @@
  * search field Enter/button, mouse pick of an autocomplete suggestion, and the
  * keyword a results page reads from the URL or session storage at load.
  * Search-as-you-type, pagination, filters, sorting and searchui.search() never redirect.
- *
- * Written without fetch, URL or Promise to keep the browser support of the library.
  */
 
 export const QUICKLINKS_ANALYTICS_TAG = 'quicklink';
@@ -23,31 +21,10 @@ const LOAD_TIMEOUT_MS = 3000;
 // the back-forward cache, or when the destination was on the same page (#hash).
 const REDIRECT_LOCK_MS = 1000;
 
-// Absolute http(s) URL, no credentials, no whitespace. Unicode host names and
-// bracketed IPv6 hosts allowed. IPv6 syntax and the port range are checked in
-// validateUrl. Groups: 1 = IPv6 address, 2 = port.
-const VALID_URL =
-  /^https?:\/\/(?:[^\s/?#@\\:[\]]+|\[([0-9a-f:.]+)\])(?::(\d{1,5}))?(?:[/?#][^\s]*)?$/i;
-const IPV4_TAIL =
-  /^(.*:)((?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3})$/;
-const HEX_GROUP = /^[0-9a-f]{1,4}$/i;
-
-// IPv6 text forms (RFC 4291 section 2.2), without the URL API for older browsers.
-export function isValidIPv6(address) {
-  let text = address;
-  if (text.includes('.')) {
-    // An IPv4 address at the end takes the place of the last two groups
-    const v4 = IPV4_TAIL.exec(text);
-    if (!v4) return false;
-    text = v4[1] + '0:0';
-  }
-  const halves = text.split('::');
-  if (halves.length > 2) return false;
-  const groupsOf = (part) => (part === '' ? [] : part.split(':'));
-  const groups = groupsOf(halves[0]).concat(halves.length === 2 ? groupsOf(halves[1]) : []);
-  if (!groups.every((g) => HEX_GROUP.test(g))) return false;
-  return halves.length === 2 ? groups.length <= 7 : groups.length === 8;
-}
+// Absolute http(s) URL without whitespace, and no backslash before the path
+// (browsers read it as "/"). The URL API then checks the host, port and
+// credentials, so a URL kept here can always be navigated to.
+const URL_SHAPE = /^https?:\/\/[^\s/?#\\]+(?:[/?#]\S*)?$/i;
 
 export function normalize(text) {
   if (typeof text !== 'string') return '';
@@ -58,10 +35,14 @@ export function normalize(text) {
 export function validateUrl(value) {
   if (typeof value !== 'string') return null;
   const url = value.trim();
-  const m = VALID_URL.exec(url);
-  if (!m) return null;
-  if (m[1] !== undefined && !isValidIPv6(m[1])) return null;
-  if (m[2] !== undefined && Number(m[2]) > 65535) return null;
+  if (!URL_SHAPE.test(url)) return null;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (e) {
+    return null; // e.g. https://192.168.1.300/ or https://www.example.com%20/
+  }
+  if (parsed.username !== '' || parsed.password !== '') return null;
   return url;
 }
 
@@ -305,7 +286,17 @@ export function createQuicklinks(setting, options) {
       return false;
     }
     lock();
-    // Analytics and cleanup run independently: a failing one must not skip the other.
+    try {
+      controller.navigate(hit.url, !!redirectOpts?.replace);
+    } catch (e) {
+      // Not expected after validateUrl, but never leave the visitor without results
+      unlock();
+      log('navigate-error', { url: hit.url, message: String(e?.message) });
+      proceed();
+      return false;
+    }
+    // The page unloads only after this code has run. Analytics and cleanup run
+    // independently: a failing one must not skip the other.
     try {
       controller.onRedirect(keyword.trim(), hit);
     } catch (e) {
@@ -316,7 +307,6 @@ export function createQuicklinks(setting, options) {
     } catch (e) {
       log('beforeRedirect-error', { message: String(e?.message) });
     }
-    controller.navigate(hit.url, !!redirectOpts?.replace);
     return true;
   }
 

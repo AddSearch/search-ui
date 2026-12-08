@@ -27,7 +27,9 @@ import {
   initFromUrlOrBrowserStorage,
   setHistory,
   HISTORY_PARAMETERS,
-  clearSearchKeywordFromSessionStorage
+  clearSearchKeywordFromSessionStorage,
+  takeSubmittedKeyword,
+  isNewSearchOnPageLoad
 } from './util/history';
 import { createQuicklinks, QUICKLINKS_ANALYTICS_TAG } from './util/quicklinks';
 import { autocompleteHide } from './actions/autocomplete';
@@ -101,8 +103,13 @@ export default class AddSearchUI {
 
     // Handle browser history if the user is on a results page (i,e. not just a search field on any page)
     if (this.shouldInitializeFromBrowserHistory) {
-      // Quicklinks apply to the keyword read on page load, not to back/forward (popstate)
+      // Quicklinks apply to a new search read on page load, not to back/forward (popstate)
       let isPageLoad = true;
+      const searchPersistence = this.reduxStore.getState().configuration.searchPersistence;
+      const origin = {
+        historyState: window.history.state,
+        submittedKeyword: searchPersistence === 'session-storage' ? takeSubmittedKeyword() : null
+      };
       initFromUrlOrBrowserStorage(
         this.client,
         this.reduxStore,
@@ -123,16 +130,19 @@ export default class AddSearchUI {
               this.executeAiAnswers(keyword, false);
           };
 
-          // Keyword from the URL or session storage may be a Quicklink. Replace the
+          // A new keyword from the URL or session storage may be a Quicklink. Replace the
           // history entry so that the back button does not redirect again.
-          if (keyword === MATCH_ALL_QUERY || !isPageLoad) {
+          if (
+            keyword === MATCH_ALL_QUERY ||
+            !isPageLoad ||
+            !isNewSearchOnPageLoad(keyword, searchPersistence, origin)
+          ) {
             search();
           } else {
             this.quicklinks.intercept(keyword, search, {
               replace: true,
               beforeRedirect: () =>
-                this.reduxStore.getState().configuration.searchPersistence === 'session-storage' &&
-                clearSearchKeywordFromSessionStorage()
+                searchPersistence === 'session-storage' && clearSearchKeywordFromSessionStorage()
             });
           }
         },
@@ -178,6 +188,11 @@ export default class AddSearchUI {
     fieldForInstantRedirectGlobal,
     disableSearch
   ) {
+    // A newer search (search-as-you-type, searchui.search(), back/forward) replaces a
+    // submit held while the Quicklinks file loads
+    if (typeof keyword !== 'string' || keyword.indexOf(WARMUP_QUERY_PREFIX) !== 0) {
+      this.quicklinks.cancelPending();
+    }
     if (!disableSearch) {
       this.reduxStore.dispatch(
         fetchSearchResultsStory(

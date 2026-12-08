@@ -5,7 +5,8 @@ import {
   parseEntries,
   createMatcher,
   matcherFromText,
-  createQuicklinks
+  createQuicklinks,
+  xhrLoader
 } from '../../src/util/quicklinks';
 
 const CONFIG = {
@@ -115,6 +116,8 @@ describe('quicklinks', () => {
         ipv6LeadingColon: 'https://[:1::2]/',
         ipv6BadIPv4: 'https://[::ffff:300.0.2.128]/',
         ipv6Empty: 'https://[]/',
+        ipv4OutOfRange: 'https://192.168.1.300/',
+        encodedSpaceInHost: 'https://www.example.com%20/',
         bracketInHost: 'https://exa[mple.com/',
         empty: '',
         number: 42,
@@ -328,6 +331,98 @@ describe('quicklinks', () => {
       });
       ql.intercept('library', () => {});
       assert.strictEqual(ql.navigated, 'https://example.com/library');
+    });
+
+    it('if navigation throws, searches instead and does not log a redirect', () => {
+      const proceeded = [];
+      const redirects = [];
+      const ql = createQuicklinks(CONFIG, {
+        navigate: () => {
+          throw new SyntaxError('Invalid URL');
+        },
+        onRedirect: (keyword) => redirects.push(keyword)
+      });
+      assert.strictEqual(
+        ql.intercept('library', () => proceeded.push('library')),
+        false
+      );
+      assert.deepStrictEqual(proceeded, ['library']);
+      assert.deepStrictEqual(redirects, []);
+      // Not locked: the next submit is handled
+      ql.intercept('weather', () => proceeded.push('weather'));
+      assert.deepStrictEqual(proceeded, ['library', 'weather']);
+    });
+
+    describe('xhrLoader', () => {
+      let requests;
+      let original;
+      beforeEach(() => {
+        requests = [];
+        original = globalThis.XMLHttpRequest;
+        globalThis.XMLHttpRequest = class {
+          open(method, url, async) {
+            Object.assign(this, { method, url, async });
+          }
+          send() {
+            requests.push(this);
+          }
+        };
+      });
+      afterEach(() => (globalThis.XMLHttpRequest = original));
+
+      function load() {
+        const results = [];
+        xhrLoader('/q.json', 3000, (err, text) => results.push([err, text]));
+        return { xhr: requests[0], results };
+      }
+
+      it('sends an async GET with the timeout and returns the text on 2xx', () => {
+        const { xhr, results } = load();
+        assert.deepStrictEqual(
+          [xhr.method, xhr.url, xhr.async, xhr.timeout],
+          ['GET', '/q.json', true, 3000]
+        );
+        Object.assign(xhr, { status: 200, responseText: '{}' });
+        xhr.onload();
+        assert.deepStrictEqual(results, [[null, '{}']]);
+      });
+
+      it('reports an HTTP error status', () => {
+        const { xhr, results } = load();
+        xhr.status = 404;
+        xhr.onload();
+        assert.deepStrictEqual(results, [
+          [{ type: 'load-failed', url: '/q.json', status: 404 }, undefined]
+        ]);
+      });
+
+      it('reports a network error', () => {
+        const { xhr, results } = load();
+        xhr.onerror();
+        assert.strictEqual(results[0][0].type, 'load-failed');
+      });
+
+      it('reports a timeout, and calls back only once', () => {
+        const { xhr, results } = load();
+        xhr.ontimeout();
+        xhr.onerror();
+        assert.deepStrictEqual(results, [
+          [{ type: 'load-timeout', url: '/q.json', timeoutMs: 3000 }, undefined]
+        ]);
+      });
+
+      it('reports a request that cannot be opened', () => {
+        globalThis.XMLHttpRequest = class {
+          open() {
+            throw new Error('blocked');
+          }
+        };
+        const results = [];
+        xhrLoader('/q.json', 3000, (err) => results.push(err));
+        assert.deepStrictEqual(results, [
+          { type: 'load-failed', url: '/q.json', message: 'blocked' }
+        ]);
+      });
     });
 
     describe('configuration loaded from a URL', () => {

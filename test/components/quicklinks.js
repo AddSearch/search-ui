@@ -54,6 +54,26 @@ function setUrl(search) {
   window.history.replaceState(null, '', '/' + search);
 }
 
+// Stand-in for XMLHttpRequest so the JSON file form runs through the real loader
+function installFakeXhr() {
+  const requests = [];
+  const original = globalThis.XMLHttpRequest;
+  globalThis.XMLHttpRequest = class {
+    open(method, url) {
+      this.url = url;
+    }
+    send() {
+      requests.push(this);
+    }
+    respond(text) {
+      this.status = 200;
+      this.responseText = text;
+      this.onload();
+    }
+  };
+  return { requests, restore: () => (globalThis.XMLHttpRequest = original) };
+}
+
 function clickSuggestion(keyword) {
   const li = document.querySelector('#autocomplete [data-keyword="' + keyword + '"]');
   assert.ok(li, 'suggestion "' + keyword + '" rendered');
@@ -214,6 +234,7 @@ describe('quicklinks in Search UI', () => {
         'addsearch-searchParameters',
         JSON.stringify({ search: 'github', search_page: '2' })
       );
+      sessionStorage.setItem('addsearch-submittedKeyword', 'github');
       const { ui, calls, navigations } = createUI({
         quicklinks: QUICKLINKS,
         searchPersistence: 'session-storage'
@@ -241,6 +262,7 @@ describe('quicklinks in Search UI', () => {
 
     it('clears the stored keyword even if analyticsCallback throws', () => {
       sessionStorage.setItem('addsearch-searchParameters', JSON.stringify({ search: 'github' }));
+      sessionStorage.setItem('addsearch-submittedKeyword', 'github');
       const { ui, navigations } = createUI({
         quicklinks: QUICKLINKS,
         searchPersistence: 'session-storage',
@@ -255,6 +277,53 @@ describe('quicklinks in Search UI', () => {
       assert.deepStrictEqual(JSON.parse(sessionStorage.getItem('addsearch-searchParameters')), {});
     });
 
+    it('a keyword Search UI saved on this page searches on reload or Back', () => {
+      // e.g. search-as-you-type wrote ?search=pricing, then the visitor reloads or comes back
+      window.history.replaceState({ search: 'pricing' }, '', '/?search=pricing');
+      const { ui, calls, navigations } = createUI({ quicklinks: QUICKLINKS });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.deepStrictEqual(navigations, []);
+      assert.deepStrictEqual(calls.search, ['pricing']);
+    });
+
+    it('a keyword in session storage that no search field sent searches', () => {
+      sessionStorage.setItem('addsearch-searchParameters', JSON.stringify({ search: 'github' }));
+      const { ui, calls, navigations } = createUI({
+        quicklinks: QUICKLINKS,
+        searchPersistence: 'session-storage'
+      });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.deepStrictEqual(navigations, []);
+      assert.deepStrictEqual(calls.search, ['github']);
+    });
+
+    it('the submitted keyword marker is used only once', () => {
+      sessionStorage.setItem('addsearch-searchParameters', JSON.stringify({ search: 'site' }));
+      sessionStorage.setItem('addsearch-submittedKeyword', 'site');
+      const { ui } = createUI({ quicklinks: QUICKLINKS, searchPersistence: 'session-storage' });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.strictEqual(sessionStorage.getItem('addsearch-submittedKeyword'), null);
+    });
+
+    it('if the browser cannot navigate, the page still searches and start() completes', () => {
+      setUrl('?search=pricing');
+      const { ui, calls } = createUI({ quicklinks: QUICKLINKS });
+      ui.quicklinks.navigate = () => {
+        throw new SyntaxError('Invalid URL');
+      };
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+
+      assert.deepStrictEqual(calls.search, ['pricing']);
+      assert.deepStrictEqual(calls.stats, []);
+    });
+
     it('matchAllQuery start-up is not affected', () => {
       const { ui, calls, navigations } = createUI({
         quicklinks: { '*': 'https://example.com/' },
@@ -265,6 +334,98 @@ describe('quicklinks in Search UI', () => {
 
       assert.deepStrictEqual(navigations, []);
       assert.deepStrictEqual(calls.search, ['*']);
+    });
+  });
+
+  describe('JSON file', () => {
+    let xhr;
+    const FILE = JSON.stringify(QUICKLINKS);
+    beforeEach(() => (xhr = installFakeXhr()));
+    afterEach(() => xhr.restore());
+
+    function setupWithFile(extraSettings, fieldConf) {
+      const r = createUI({ quicklinks: '/quicklinks.json', ...extraSettings });
+      r.ui.searchField({ containerId: 'searchfield', autofocus: false, ...fieldConf });
+      r.ui.searchResults({ containerId: 'results' });
+      r.ui.start();
+      return r;
+    }
+
+    it('loads the file and redirects a submit held while loading', () => {
+      const { calls, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      assert.deepStrictEqual(navigations, []);
+      assert.strictEqual(xhr.requests[0].url, '/quicklinks.json');
+
+      xhr.requests[0].respond(FILE);
+      assert.strictEqual(navigations[0].url, 'https://www.addsearch.com/keyword-search-pricing/');
+      assert.deepStrictEqual(
+        calls.search.filter((k) => !k.startsWith('_addsearch_')),
+        []
+      );
+    });
+
+    it('search-as-you-type replaces a submit held while loading', () => {
+      const { navigations } = setupWithFile({}, { searchAsYouType: true });
+      submitWithEnter('pricing');
+      const field = getInput();
+      field.value = 'pricing p';
+      field.oninput({ target: field });
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+    });
+
+    it('searchui.search() replaces a submit held while loading', () => {
+      const { ui, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      ui.search('other');
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+    });
+
+    it('an empty submit replaces a submit held while loading', () => {
+      const { calls, navigations } = setupWithFile({ matchAllQuery: true });
+      submitWithEnter('pricing');
+      submitWithEnter('');
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+      assert.strictEqual(calls.search.at(-1), '*');
+    });
+
+    it('an empty submit to the results page replaces a submit held while loading', () => {
+      const r = createUI({
+        quicklinks: '/quicklinks.json',
+        matchAllQuery: true,
+        searchResultsPageUrl: '/search-results'
+      });
+      r.ui.searchField({ containerId: 'searchfield', autofocus: false });
+      r.ui.start();
+      submitWithEnter('pricing');
+      // jsdom reports the results page navigation as not implemented
+      const error = console.error;
+      console.error = () => {};
+      try {
+        submitWithEnter('');
+      } finally {
+        console.error = error;
+      }
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(r.navigations, []);
+    });
+
+    it('back/forward replaces a page-load keyword held while loading', () => {
+      setUrl('?search=pricing');
+      const { calls, navigations } = setupWithFile();
+      setUrl('?search=other');
+      window.onpopstate({});
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+      assert.strictEqual(calls.search.at(-1), 'other');
     });
   });
 
