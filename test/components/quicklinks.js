@@ -320,6 +320,15 @@ describe('quicklinks in Search UI', () => {
       assert.deepStrictEqual(calls.search, ['github']);
     });
 
+    it('a search-field-only instance leaves the submitted keyword marker to the results page', () => {
+      sessionStorage.setItem('addsearch-submittedKeyword', 'github');
+      const header = createUI({ quicklinks: QUICKLINKS, searchPersistence: 'session-storage' });
+      header.ui.searchField({ containerId: 'searchfield', autofocus: false });
+      header.ui.start();
+
+      assert.strictEqual(sessionStorage.getItem('addsearch-submittedKeyword'), 'github');
+    });
+
     it('the submitted keyword marker is used only once', () => {
       sessionStorage.setItem('addsearch-searchParameters', JSON.stringify({ search: 'site' }));
       sessionStorage.setItem('addsearch-submittedKeyword', 'site');
@@ -381,6 +390,20 @@ describe('quicklinks in Search UI', () => {
       submitWithEnter('pricing');
       const field = getInput();
       field.value = 'pricing p';
+      field.oninput({ target: field });
+
+      xhr.requests[0].respond(FILE);
+      assert.deepStrictEqual(navigations, []);
+    });
+
+    it('typing a keyword below minLengthToShowResults replaces a submit held while loading', () => {
+      const { navigations } = setupWithFile(
+        { minLengthToShowResults: 3 },
+        { searchAsYouType: true }
+      );
+      submitWithEnter('pricing');
+      const field = getInput();
+      field.value = 'p';
       field.oninput({ target: field });
 
       xhr.requests[0].respond(FILE);

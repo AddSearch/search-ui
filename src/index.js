@@ -100,7 +100,11 @@ export default class AddSearchUI {
     const searchPersistence = this.reduxStore.getState().configuration.searchPersistence;
     const origin = {
       historyState: window.history.state,
-      submittedKeyword: searchPersistence === 'session-storage' ? takeSubmittedKeyword() : null
+      // Only a results instance reads the marker, so a search-field-only instance can't use it up
+      submittedKeyword:
+        this.shouldInitializeFromBrowserHistory && searchPersistence === 'session-storage'
+          ? takeSubmittedKeyword()
+          : null
     };
 
     this.initFromClientSettings();
@@ -201,6 +205,10 @@ export default class AddSearchUI {
     fieldForInstantRedirectGlobal,
     disableSearch
   ) {
+    // Also covers keywords below minLengthToShowResults, which don't start a search
+    if (typeof keyword !== 'string' || !keyword.startsWith(WARMUP_QUERY_PREFIX)) {
+      this.quicklinks.cancelPending();
+    }
     if (!disableSearch) {
       this.reduxStore.dispatch(
         fetchSearchResultsStory(
