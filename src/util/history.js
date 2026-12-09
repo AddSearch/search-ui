@@ -18,6 +18,9 @@ const SET_HISTORY_DEBOUNCE_TIME = 1500;
 
 const SESSION_STORAGE_SEARCH_PARAMETERS_KEY = 'addsearch-searchParameters';
 
+// Keyword submitted from a search field with searchResultsPageUrl (session storage mode)
+const SESSION_STORAGE_SUBMITTED_KEYWORD_KEY = 'addsearch-submittedKeyword';
+
 let setHistoryDebounceTimeout = null;
 
 /**
@@ -32,6 +35,42 @@ function storeSearchParametersToSessionStorage(searchParameters) {
  */
 function getSearchParametersFromSessionStorage() {
   return JSON.parse(sessionStorage.getItem(SESSION_STORAGE_SEARCH_PARAMETERS_KEY)) || {};
+}
+
+/**
+ * Remove the stored search keyword (used when a stored keyword redirected to a Quicklink,
+ * so that a later visit to the results page does not redirect again)
+ */
+export function clearSearchKeywordFromSessionStorage() {
+  const params = getSearchParametersFromSessionStorage();
+  if (params[HISTORY_PARAMETERS.SEARCH] !== undefined) {
+    delete params[HISTORY_PARAMETERS.SEARCH];
+    storeSearchParametersToSessionStorage(params);
+  }
+}
+
+/**
+ * Read and forget the keyword that a search field on another page sent to the results page
+ * (session storage mode). Call once when the results page loads.
+ */
+export function takeSubmittedKeyword() {
+  const keyword = sessionStorage.getItem(SESSION_STORAGE_SUBMITTED_KEYWORD_KEY);
+  sessionStorage.removeItem(SESSION_STORAGE_SUBMITTED_KEYWORD_KEY);
+  return keyword;
+}
+
+/**
+ * Whether the keyword a results page reads at load is a new search from elsewhere (a link, a
+ * bookmark, or a search field with searchResultsPageUrl), and not one Search UI saved on this
+ * page earlier (search-as-you-type, searchui.search(), an earlier search), as on reload or Back.
+ * `origin` is { historyState, submittedKeyword }, read before Search UI updates the history.
+ */
+export function isNewSearchOnPageLoad(keyword, searchPersistence, origin) {
+  if (searchPersistence === 'session-storage') {
+    return keyword === origin.submittedKeyword;
+  }
+  const state = origin.historyState;
+  return !(state && state[HISTORY_PARAMETERS.SEARCH] === keyword);
 }
 
 // Set history right away or after a debounce delay
@@ -365,6 +404,7 @@ export function rangeFacetsJsonToUrlParam(json) {
 export function redirectToSearchResultsPage(url, keyword, searchPersistence) {
   if (searchPersistence === 'session-storage') {
     storeSearchParametersToSessionStorage({ [HISTORY_PARAMETERS.SEARCH]: keyword });
+    sessionStorage.setItem(SESSION_STORAGE_SUBMITTED_KEYWORD_KEY, keyword);
     window.location.href = url;
     return;
   }
