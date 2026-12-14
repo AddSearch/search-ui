@@ -44,6 +44,37 @@ describe('safemarkdown', () => {
       assert.ok(out.includes('<table>'));
     });
 
+    it('keeps <br> line breaks in table cells and text', () => {
+      const out = renderSafeMarkdown(
+        '| Plan | Features |\n|---|---|\n| Pro | SSO<br>Audit log<br/>API |'
+      );
+      assert.ok(out.includes('<td>SSO<br>Audit log<br>API</td>'));
+      assert.ok(renderSafeMarkdown('one<br>two').includes('one<br>two'));
+    });
+
+    it('does not let <br> attributes through', () => {
+      const out = renderSafeMarkdown('a <br onclick="x()"> b');
+      assert.ok(!/<br[^>]*onclick/.test(out));
+      assert.ok(out.includes('&lt;br'));
+    });
+
+    it('escapes image alt text exactly once', () => {
+      const html = renderSafeMarkdown('![Tom & Jerry\'s "logo" <b>](https://x/y.png)');
+      const div = document.createElement('div');
+      div.innerHTML = html;
+      assert.strictEqual(div.textContent.trim(), 'Tom & Jerry\'s "logo" <b>');
+    });
+
+    it('keeps table column alignment', () => {
+      const out = renderSafeMarkdown('| a | b |\n|:-:|--:|\n| 1 | 2 |');
+      assert.ok(out.includes('align="center"'));
+      assert.ok(out.includes('align="right"'));
+    });
+
+    it('keeps tel links', () => {
+      assert.ok(renderSafeMarkdown('[Call](tel:0800123)').includes('href="tel:0800123"'));
+    });
+
     it('keeps the start number of ordered lists', () => {
       assert.ok(renderSafeMarkdown('7. seven\n8. eight').includes('<ol start="7">'));
     });

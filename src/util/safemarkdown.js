@@ -27,28 +27,24 @@ const ALLOWED_TAGS = [
   'td',
   'a'
 ];
-const SAFE_URL = /^(?:https?:|mailto:)/i;
+const SAFE_URL = /^(?:https?:|mailto:|tel:)/i;
+const LINE_BREAK = /^<br\s*\/?>/i;
 
-function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-// Raw HTML in LLM answers is never parsed as HTML, so it is escaped and shown as text;
-// markdown images render as their alt text
+// Raw HTML in LLM answers is never parsed as HTML, so it is escaped and shown as text,
+// except <br> which LLMs use for line breaks in table cells; images render as alt text
 const marked = new Marked({
   breaks: true,
   gfm: true,
   tokenizer: {
     html: () => undefined,
-    tag: () => undefined
+    tag: (src) => {
+      const match = LINE_BREAK.exec(src);
+      return match ? { type: 'html', raw: match[0], text: '<br>', block: false } : undefined;
+    }
   },
   renderer: {
-    image: ({ text }) => escapeHtml(text)
+    // marked has already escaped the alt text
+    image: ({ text }) => text
   }
 });
 
@@ -72,9 +68,10 @@ export function renderSafeMarkdown(text) {
   }
   return getPurifier().sanitize(marked.parse(text), {
     ALLOWED_TAGS,
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'start'],
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'start', 'align'],
     ALLOWED_URI_REGEXP: SAFE_URL,
-    ADD_URI_SAFE_ATTR: ['start']
+    // DOMPurify checks non URI-safe attribute values against ALLOWED_URI_REGEXP too
+    ADD_URI_SAFE_ATTR: ['start', 'align']
   });
 }
 
