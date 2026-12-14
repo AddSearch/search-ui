@@ -44,7 +44,11 @@ const marked = new Marked({
   },
   renderer: {
     // marked has already escaped the alt text
-    image: ({ text }) => text
+    image: ({ text }) => text,
+    // Level-one headings render as h2 so answers never add a page-level heading
+    heading({ tokens, depth }) {
+      return depth === 1 ? `<h2>${this.parser.parseInline(tokens)}</h2>\n` : false;
+    }
   }
 });
 

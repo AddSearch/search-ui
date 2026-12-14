@@ -34,6 +34,14 @@ describe('safemarkdown', () => {
       assert.ok(!out.includes('&amp;lt;'));
     });
 
+    it('renders level-one markdown headings as h2', () => {
+      const out = renderSafeMarkdown('# Summary\n\nBody\n\nTitle\n===');
+      assert.ok(out.includes('<h2>Summary</h2>'));
+      assert.ok(out.includes('<h2>Title</h2>'));
+      assert.ok(!out.includes('<h1'));
+      assert.ok(out.includes('<p>Body</p>'));
+    });
+
     it('keeps markdown formatting, lists and tables', () => {
       const out = renderSafeMarkdown(
         '### Plans\n- **Core**: $155\n\n| a | b |\n|---|---|\n| 1 | 2 |'
