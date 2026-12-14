@@ -1,0 +1,106 @@
+import assert from 'assert';
+import { renderSafeMarkdown, safeUrl } from '../../src/util/safemarkdown';
+
+describe('safemarkdown', () => {
+  describe('renderSafeMarkdown', () => {
+    it('shows raw HTML headings as text', () => {
+      const out = renderSafeMarkdown('Here: <h1>Hello World</h1>');
+      assert.ok(!out.includes('<h1>'));
+      assert.ok(out.includes('&lt;h1&gt;Hello World&lt;/h1&gt;'));
+    });
+
+    it('shows a raw phishing form as text', () => {
+      const out = renderSafeMarkdown(
+        "<form action='https://evil.example'><input type='password'><button>Log in</button></form>"
+      );
+      assert.ok(!/<(form|input|button)\b/.test(out));
+    });
+
+    it('renders markdown images as alt text only', () => {
+      const out = renderSafeMarkdown('![Click to verify](https://evil.example/x.png)');
+      assert.ok(!out.includes('<img'));
+      assert.ok(out.includes('Click to verify'));
+    });
+
+    it('drops raw img tags with handlers', () => {
+      const out = renderSafeMarkdown('<img src=x onerror="alert(1)">');
+      assert.ok(!out.includes('<img'));
+    });
+
+    it('keeps HTML inside code blocks as escaped code once', () => {
+      const out = renderSafeMarkdown('```html\n<h1>Hi</h1>\n```');
+      assert.ok(out.includes('<code'));
+      assert.ok(out.includes('&lt;h1&gt;Hi&lt;/h1&gt;'));
+      assert.ok(!out.includes('&amp;lt;'));
+    });
+
+    it('keeps markdown formatting, lists and tables', () => {
+      const out = renderSafeMarkdown(
+        '### Plans\n- **Core**: $155\n\n| a | b |\n|---|---|\n| 1 | 2 |'
+      );
+      assert.ok(out.includes('<h3>'));
+      assert.ok(out.includes('<strong>Core</strong>'));
+      assert.ok(out.includes('<li>'));
+      assert.ok(out.includes('<table>'));
+    });
+
+    it('keeps the start number of ordered lists', () => {
+      assert.ok(renderSafeMarkdown('7. seven\n8. eight').includes('<ol start="7">'));
+    });
+
+    it('keeps https links and opens them in a new tab', () => {
+      const out = renderSafeMarkdown('[Contact](https://www.chempoint.com/contact)');
+      assert.ok(out.includes('href="https://www.chempoint.com/contact"'));
+      assert.ok(out.includes('target="_blank"'));
+      assert.ok(out.includes('rel="noopener noreferrer"'));
+    });
+
+    it('strips javascript links', () => {
+      const out = renderSafeMarkdown('[x](javascript:alert(1))');
+      assert.ok(!out.includes('javascript:'));
+    });
+
+    it('shows a partial streamed tag as text, only autolinking the visible url', () => {
+      const out = renderSafeMarkdown('Text <a href="https://evil');
+      assert.ok(out.includes('&lt;a href="'));
+      assert.ok(out.includes('>https://evil</a>'));
+    });
+
+    it('shows HTML nested in raw code tags as text', () => {
+      const out = renderSafeMarkdown('x <code><h2 /id=x>Login here</h2></code>');
+      assert.ok(!/<h2\b/.test(out));
+      assert.ok(!out.includes('<code>'));
+    });
+
+    it('shows HTML inside table cells as text', () => {
+      const out = renderSafeMarkdown(
+        '| x |\n|---|\n| <code><a/href="https://evil.example">Login</a></code> |'
+      );
+      assert.ok(out.includes('<table>'));
+      assert.ok(!/<a\b[^>]*>Login<\/a>/.test(out));
+    });
+
+    it('shows svg and math markup as text', () => {
+      const out = renderSafeMarkdown(
+        '<svg><a href="https://evil.example"><text>Login</text></a></svg><math><mi>x</mi></math>'
+      );
+      assert.ok(!/<(svg|math|text|mi)\b/.test(out));
+    });
+
+    it('returns empty string for non-string input', () => {
+      assert.strictEqual(renderSafeMarkdown(undefined), '');
+    });
+  });
+
+  describe('safeUrl', () => {
+    it('keeps http and https urls', () => {
+      assert.strictEqual(safeUrl('https://a.com/x?y=1'), 'https://a.com/x?y=1');
+    });
+
+    it('replaces javascript and data urls', () => {
+      assert.strictEqual(safeUrl('javascript:alert(1)'), '#');
+      assert.strictEqual(safeUrl(' data:text/html,x'), '#');
+      assert.strictEqual(safeUrl(undefined), '#');
+    });
+  });
+});
