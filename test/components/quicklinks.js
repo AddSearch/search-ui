@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import AddSearchUI from '../../src/index';
 import { AUTOCOMPLETE_TYPE } from '../../src/components/autocomplete';
 import { fetchSearchResultsStory } from '../../src/actions/search';
+import { observeStoreByKey } from '../../src/store';
 
 const KEYCODE_ENTER = 13;
 const QUICKLINKS = {
@@ -70,6 +71,9 @@ function installFakeXhr() {
       this.status = 200;
       this.responseText = text;
       this.onload();
+    }
+    abort() {
+      this.onabort();
     }
   };
   return { requests, restore: () => (globalThis.XMLHttpRequest = original) };
@@ -228,6 +232,47 @@ describe('quicklinks in Search UI', () => {
       assert.deepStrictEqual(calls.search, []);
     });
 
+    describe('host page that sets history.state before start()', () => {
+      const goBack = () =>
+        new Promise((resolve) => {
+          window.addEventListener('popstate', resolve, { once: true });
+          window.history.back();
+        });
+
+      it('Back to the page the visitor arrived on shows results instead of redirecting again', async () => {
+        window.history.replaceState({ router: 1 }, '', '/?search=pricing');
+        const first = createUI({ quicklinks: QUICKLINKS });
+        first.ui.searchResults({ containerId: 'results' });
+        first.ui.start();
+        assert.deepStrictEqual(first.navigations, [
+          { url: 'https://www.addsearch.com/keyword-search-pricing/', replace: true }
+        ]);
+
+        // Search UI pushed an entry for its own state, so the redirect replaces that one.
+        // Back lands on the entry the visitor arrived on, loaded again.
+        window.onpopstate = null; // the redirected page is gone
+        await goBack();
+        assert.deepStrictEqual(window.history.state, { router: 1, search: 'pricing' });
+
+        const again = createUI({ quicklinks: QUICKLINKS });
+        again.ui.searchResults({ containerId: 'results' });
+        again.ui.start();
+        assert.deepStrictEqual(again.navigations, []);
+        assert.deepStrictEqual(again.calls.search, ['pricing']);
+      });
+
+      it("leaves the host's state alone for a keyword that is not a Quicklink", async () => {
+        window.history.replaceState({ router: 1 }, '', '/?search=roof');
+        const { ui } = createUI({ quicklinks: QUICKLINKS });
+        ui.searchResults({ containerId: 'results' });
+        ui.start();
+
+        window.onpopstate = null;
+        await goBack();
+        assert.deepStrictEqual(window.history.state, { router: 1 });
+      });
+    });
+
     it('other keywords in the URL search as before', () => {
       setUrl('?search=site%20search');
       const { ui, calls, navigations } = createUI({ quicklinks: QUICKLINKS });
@@ -383,6 +428,26 @@ describe('quicklinks in Search UI', () => {
         calls.search.filter((k) => !k.startsWith('_addsearch_')),
         []
       );
+    });
+
+    it('an aborted load turns Quicklinks off and runs the held submit as a search', () => {
+      const { calls, navigations } = setupWithFile();
+      submitWithEnter('pricing');
+      xhr.requests[0].abort();
+
+      assert.deepStrictEqual(navigations, []);
+      assert.strictEqual(calls.search.at(-1), 'pricing');
+      submitWithEnter('other');
+      assert.strictEqual(calls.search.at(-1), 'other');
+    });
+
+    it('an aborted load runs a new keyword from the results page URL as a search', () => {
+      setUrl('?search=pricing');
+      const { calls, navigations } = setupWithFile();
+      xhr.requests[0].abort();
+
+      assert.deepStrictEqual(navigations, []);
+      assert.strictEqual(calls.search.at(-1), 'pricing');
     });
 
     it('search-as-you-type replaces a submit held while loading', () => {
@@ -560,6 +625,36 @@ describe('quicklinks in Search UI', () => {
           quicklink: 'https://www.addsearch.com/keyword-search-pricing/'
         }
       ]);
+    });
+  });
+
+  describe('sites without the setting', () => {
+    it('a repeated clear leaves the search state unchanged, so its observers do not run', () => {
+      const { ui } = createUI();
+      ui.searchField({ containerId: 'searchfield', autofocus: false });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+      ui.search('roof');
+      ui.clear();
+
+      let changes = 0;
+      observeStoreByKey(ui.reduxStore, 'search', () => changes++);
+      changes = 0; // the initial call
+      ui.clear();
+      ui.clear();
+      assert.strictEqual(changes, 0);
+    });
+
+    it('a repeated search for the same keyword leaves the search state unchanged', () => {
+      const { ui } = createUI();
+      ui.searchField({ containerId: 'searchfield', autofocus: false });
+      ui.searchResults({ containerId: 'results' });
+      ui.start();
+      ui.search('roof');
+
+      const before = JSON.stringify(ui.reduxStore.getState().search);
+      ui.search('roof');
+      assert.strictEqual(JSON.stringify(ui.reduxStore.getState().search), before);
     });
   });
 });

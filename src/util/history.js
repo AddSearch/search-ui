@@ -73,6 +73,28 @@ export function isNewSearchOnPageLoad(keyword, searchPersistence, origin) {
   return !(state && state[HISTORY_PARAMETERS.SEARCH] === keyword);
 }
 
+/**
+ * Add the keyword to the state of the history entry the visitor arrived on, so that coming
+ * back to it shows results instead of redirecting to the Quicklink again.
+ *
+ * Needed when the host page set `history.state` before `start()`, for example a router:
+ * Search UI then pushes a second entry for its own state, and the redirect replaces that one,
+ * not the entry the visitor arrived on. Call before Search UI updates the history.
+ */
+export function markArrivalEntryAsSeen(keyword, historyState) {
+  if (historyState === null || typeof historyState !== 'object' || Array.isArray(historyState)) {
+    return; // null: Search UI replaces this entry itself; other values can't take a key
+  }
+  if (historyState[HISTORY_PARAMETERS.SEARCH] === keyword) {
+    return;
+  }
+  window.history.replaceState(
+    { ...historyState, [HISTORY_PARAMETERS.SEARCH]: keyword },
+    '',
+    window.location.href
+  );
+}
+
 // Set history right away or after a debounce delay
 export function setHistory(parameter, value, debounce, store) {
   const state = store.getState();

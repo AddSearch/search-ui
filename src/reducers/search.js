@@ -13,10 +13,7 @@ const initialState = {
   results: {},
   loading: false,
   searchResultsPageUrl: null, // Redir to a search page instead of executing API call
-  dropReturningResults: false,
-  // Counts searches started and results cleared (not warm-up queries). Quicklinks uses it
-  // to drop a submit held while its file loads when a newer search replaces it.
-  searchCount: 0
+  dropReturningResults: false
 };
 
 export default function search(state = initialState, action) {
@@ -28,7 +25,6 @@ export default function search(state = initialState, action) {
 
     case CLEAR_SEARCH_RESULTS:
       return Object.assign({}, state, {
-        searchCount: state.searchCount + 1,
         keyword: null,
         results: {},
         loading: false,
@@ -37,10 +33,6 @@ export default function search(state = initialState, action) {
 
     case SEARCH_FETCH_START:
       return Object.assign({}, state, {
-        searchCount:
-          typeof action.keyword === 'string' && action.keyword.startsWith(WARMUP_QUERY_PREFIX)
-            ? state.searchCount
-            : state.searchCount + 1,
         loading: true,
         dropReturningResults: false
       });

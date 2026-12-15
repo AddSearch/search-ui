@@ -145,12 +145,14 @@ var searchui = new AddSearchUI(client, { quicklinks: '/quicklinks.json' });
   search-as-you-type) shows results on reload and Back. With `searchPersistence: 'session-storage'`,
   only a keyword sent by a search field with `searchResultsPageUrl` is new. A redirect from the
   results page replaces the current history entry, so the browser's back button does not redirect
-  again. A search field with `searchResultsPageUrl` goes straight to the Quicklink.
+  again. If the page sets its own `history.state` before `start()` (for example a router), Search UI
+  adds a `search` key with the keyword to that state, so that Back still shows results. A search
+  field with `searchResultsPageUrl` goes straight to the Quicklink.
 - **Invalid entries** are skipped and reported in the browser console: URLs that are not absolute
   `http`/`https` URLs, that the browser can't parse, or that contain a username or password, empty
   terms, and terms that end up the same after normalizing but point to different URLs. If the JSON
-  file can't be loaded within 3 seconds, Quicklinks are off and search works as usual. A search
-  submitted while the file is loading waits for it.
+  file can't be loaded within 3 seconds, or the visitor stops the page load, Quicklinks are off and
+  search works as usual. A search submitted while the file is loading waits for it.
 - **Analytics:** no search request is made for a Quicklink keyword, so Search UI sends a `search`
   event with `numberOfResults: 1` and the analytics tag `quicklink`. `collectAnalytics`,
   `analyticsKeywordInterceptor` and `analyticsCallback` apply. The callback receives an extra

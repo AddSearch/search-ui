@@ -29,7 +29,9 @@ import {
   HISTORY_PARAMETERS,
   clearSearchKeywordFromSessionStorage,
   takeSubmittedKeyword,
-  isNewSearchOnPageLoad
+  isNewSearchOnPageLoad,
+  markArrivalEntryAsSeen,
+  queryParamsToObject
 } from './util/history';
 import { createQuicklinks, QUICKLINKS_ANALYTICS_TAG } from './util/quicklinks';
 import { autocompleteHide } from './actions/autocomplete';
@@ -85,9 +87,9 @@ export default class AddSearchUI {
 
     // Any newer search (search-as-you-type, filters, sorting, paging, searchui.search(),
     // searchui.clear(), back/forward) replaces a submit held while the Quicklinks file loads
-    let searchCount = this.reduxStore.getState().search.searchCount;
+    let searchCount = this.reduxStore.getState().searchCount;
     this.reduxStore.subscribe(() => {
-      const count = this.reduxStore.getState().search.searchCount;
+      const count = this.reduxStore.getState().searchCount;
       if (count !== searchCount) {
         searchCount = count;
         this.quicklinks.cancelPending();
@@ -125,6 +127,8 @@ export default class AddSearchUI {
 
     // Handle browser history if the user is on a results page (i,e. not just a search field on any page)
     if (this.shouldInitializeFromBrowserHistory) {
+      this.protectArrivalEntry(searchPersistence, origin);
+
       // Quicklinks apply to a new search read on page load, not to back/forward (popstate)
       let isPageLoad = true;
       initFromUrlOrBrowserStorage(
@@ -195,6 +199,30 @@ export default class AddSearchUI {
     this.reduxStore.dispatch({
       type: START
     });
+  }
+
+  /**
+   * Keep the back button from redirecting again when a new keyword in the URL may be a
+   * Quicklink and the host page set its own history state (see markArrivalEntryAsSeen).
+   */
+  protectArrivalEntry(searchPersistence, origin) {
+    const config = this.reduxStore.getState().configuration;
+    if (
+      !this.quicklinks.enabled ||
+      searchPersistence !== 'url' ||
+      config.updateBrowserHistory === false
+    ) {
+      return;
+    }
+    const keyword = queryParamsToObject(window.location.href)[HISTORY_PARAMETERS.SEARCH];
+    if (!keyword || keyword === MATCH_ALL_QUERY || !isNewSearchOnPageLoad(keyword, 'url', origin)) {
+      return;
+    }
+    // While the file loads it is not known yet whether the keyword is a Quicklink
+    const matcher = this.quicklinks.matcher;
+    if (matcher === null || matcher.lookup(keyword)) {
+      markArrivalEntryAsSeen(keyword, origin.historyState);
+    }
   }
 
   executeSearch(

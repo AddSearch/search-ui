@@ -411,6 +411,12 @@ describe('quicklinks', () => {
         ]);
       });
 
+      it('reports an aborted request (Esc, Stop button, window.stop())', () => {
+        const { xhr, results } = load();
+        xhr.onabort();
+        assert.deepStrictEqual(results, [[{ type: 'load-aborted', url: '/q.json' }, undefined]]);
+      });
+
       it('reports a request that cannot be opened', () => {
         globalThis.XMLHttpRequest = class {
           open() {
@@ -422,6 +428,29 @@ describe('quicklinks', () => {
         assert.deepStrictEqual(results, [
           { type: 'load-failed', url: '/q.json', message: 'blocked' }
         ]);
+      });
+    });
+
+    describe('window listeners', () => {
+      let added;
+      let original;
+      beforeEach(() => {
+        added = [];
+        original = globalThis.window;
+        globalThis.window = { addEventListener: (type) => added.push(type) };
+      });
+      afterEach(() => (globalThis.window = original));
+
+      it('adds none when quicklinks is not set, so the instance can be garbage collected', () => {
+        createQuicklinks(undefined, {});
+        createQuicklinks(null, {});
+        createQuicklinks(false, {});
+        assert.deepStrictEqual(added, []);
+      });
+
+      it('adds pageshow, hashchange and popstate when quicklinks is set', () => {
+        createQuicklinks(CONFIG, {});
+        assert.deepStrictEqual(added.sort(), ['hashchange', 'pageshow', 'popstate']);
       });
     });
 

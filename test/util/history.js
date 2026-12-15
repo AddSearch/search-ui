@@ -5,7 +5,8 @@ import {
   objectToQueryParams,
   isNewSearchOnPageLoad,
   takeSubmittedKeyword,
-  redirectToSearchResultsPage
+  redirectToSearchResultsPage,
+  markArrivalEntryAsSeen
 } from '../../src/util/history';
 
 describe('history', () => {
@@ -123,6 +124,25 @@ describe('history', () => {
       sessionStorage.setItem('addsearch-submittedKeyword', 'pricing');
       assert.strictEqual(takeSubmittedKeyword(), 'pricing');
       assert.strictEqual(takeSubmittedKeyword(), null);
+    });
+  });
+
+  describe('markArrivalEntryAsSeen', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it("adds the keyword to the host's state and keeps its other keys and the URL", () => {
+      window.history.replaceState({ router: 1 }, '', '/?search=pricing#top');
+      markArrivalEntryAsSeen('pricing', window.history.state);
+      assert.deepStrictEqual(window.history.state, { router: 1, search: 'pricing' });
+      assert.strictEqual(window.location.search + window.location.hash, '?search=pricing#top');
+    });
+
+    it('leaves null, non-object and array states alone', () => {
+      [null, 'route-a', 7, ['a']].forEach((state) => {
+        window.history.replaceState(state, '', '/?search=pricing');
+        markArrivalEntryAsSeen('pricing', state);
+        assert.deepStrictEqual(window.history.state, state);
+      });
     });
   });
 });

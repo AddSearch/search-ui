@@ -199,6 +199,8 @@ export function xhrLoader(url, timeoutMs, callback) {
     };
     xhr.onerror = () => finish({ type: 'load-failed', url });
     xhr.ontimeout = () => finish({ type: 'load-timeout', url, timeoutMs });
+    // Esc, the Stop button or window.stop() abort the request; no timeout fires after that
+    xhr.onabort = () => finish({ type: 'load-aborted', url });
     xhr.send();
   } catch (e) {
     finish({ type: 'load-failed', url, message: String(e?.message) });
@@ -235,7 +237,10 @@ export function createQuicklinks(setting, options) {
     lockTimer = setTimeout(unlock, lockMs);
   }
 
-  if (typeof window !== 'undefined' && window.addEventListener) {
+  const enabled = setting !== undefined && setting !== null && setting !== false;
+
+  // Only when enabled: the listeners are never removed and keep the instance alive
+  if (enabled && typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('pageshow', (e) => e.persisted && unlock());
     window.addEventListener('hashchange', unlock);
     // Back/forward is a newer action than a submit held while loading, also when the
@@ -246,7 +251,7 @@ export function createQuicklinks(setting, options) {
   }
 
   const controller = {
-    enabled: setting !== undefined && setting !== null && setting !== false,
+    enabled,
     navigate:
       opts.navigate ||
       ((url, replace) => (replace ? window.location.replace(url) : window.location.assign(url))),
