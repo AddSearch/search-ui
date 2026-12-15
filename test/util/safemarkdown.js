@@ -128,9 +128,9 @@ describe('safemarkdown', () => {
 
     it('keeps relative, anchor and dot-path links', () => {
       const out = renderSafeMarkdown(
-        '[a](/pricing) [b](docs/page) [c](#faq) [d](./x) [e](../x) [f](page?x=1)'
+        '[a](/pricing) [b](docs/page) [c](#faq) [d](./x) [e](../x) [f](page?x=1) [g](?page=2)'
       );
-      ['/pricing', 'docs/page', '#faq', './x', '../x', 'page?x=1'].forEach((href) =>
+      ['/pricing', 'docs/page', '#faq', './x', '../x', 'page?x=1', '?page=2'].forEach((href) =>
         assert.ok(out.includes(`href="${href}"`), href)
       );
     });

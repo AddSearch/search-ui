@@ -29,7 +29,7 @@ const ALLOWED_TAGS = [
 ];
 const SAFE_URL = /^(?:https?:|mailto:|tel:)/i;
 // Answer links may also be relative or anchors; no other scheme and no protocol-relative //host
-const LINK_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\])|\.{1,2}\/|[^\s:/\\?#]+(?:[/?#]|$))/i;
+const LINK_URL = /^(?:https?:|mailto:|tel:|[#?]|\/(?![/\\])|\.{1,2}\/|[^\s:/\\?#]+(?:[/?#]|$))/i;
 const LINE_BREAK = /^<br\s*\/?>/i;
 
 // Raw HTML in LLM answers is never parsed as HTML, so it is escaped and shown as text,
