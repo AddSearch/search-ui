@@ -28,6 +28,8 @@ const ALLOWED_TAGS = [
   'a'
 ];
 const SAFE_URL = /^(?:https?:|mailto:|tel:)/i;
+// Answer links may also be relative or anchors; no other scheme and no protocol-relative //host
+const LINK_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\])|\.{1,2}\/|[^\s:/\\?#]+(?:[/?#]|$))/i;
 const LINE_BREAK = /^<br\s*\/?>/i;
 
 // Raw HTML in LLM answers is never parsed as HTML, so it is escaped and shown as text,
@@ -73,7 +75,7 @@ export function renderSafeMarkdown(text) {
   return getPurifier().sanitize(marked.parse(text), {
     ALLOWED_TAGS,
     ALLOWED_ATTR: ['href', 'target', 'rel', 'start', 'align'],
-    ALLOWED_URI_REGEXP: SAFE_URL,
+    ALLOWED_URI_REGEXP: LINK_URL,
     // DOMPurify checks non URI-safe attribute values against ALLOWED_URI_REGEXP too
     ADD_URI_SAFE_ATTR: ['start', 'align']
   });

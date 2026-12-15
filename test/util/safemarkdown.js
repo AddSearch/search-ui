@@ -126,6 +126,28 @@ describe('safemarkdown', () => {
       assert.ok(!/<(svg|math|text|mi)\b/.test(out));
     });
 
+    it('keeps relative, anchor and dot-path links', () => {
+      const out = renderSafeMarkdown(
+        '[a](/pricing) [b](docs/page) [c](#faq) [d](./x) [e](../x) [f](page?x=1)'
+      );
+      ['/pricing', 'docs/page', '#faq', './x', '../x', 'page?x=1'].forEach((href) =>
+        assert.ok(out.includes(`href="${href}"`), href)
+      );
+    });
+
+    it('strips protocol-relative and non-http scheme links', () => {
+      const out = renderSafeMarkdown(
+        '[a](//evil.example) [b](data:text/html,x) [c](vbscript:x) [d](&#106;avascript:alert(1))'
+      );
+      assert.ok(!out.includes('href='));
+    });
+
+    it('keeps backslash links only as inert relative paths', () => {
+      const out = renderSafeMarkdown('[a](/\\evil.example) [b](\\\\evil.example)');
+      const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+      hrefs.forEach((href) => assert.ok(!/^(\/\/|\\|\/\\)/.test(href), href));
+    });
+
     it('returns empty string for non-string input', () => {
       assert.strictEqual(renderSafeMarkdown(undefined), '');
     });
