@@ -19,10 +19,21 @@ import { initRedux } from './store';
 import {
   setExternalAnalyticsCallback,
   setCollectAnalytics,
-  setAnalyticsKeywordInterceptor
+  setAnalyticsKeywordInterceptor,
+  sendQuicklinkStats
 } from './util/analytics';
 import { registerDefaultHelpers, registerHelper, registerPartial } from './util/handlebars';
-import { initFromUrlOrBrowserStorage, setHistory, HISTORY_PARAMETERS } from './util/history';
+import {
+  initFromUrlOrBrowserStorage,
+  setHistory,
+  HISTORY_PARAMETERS,
+  clearSearchKeywordFromSessionStorage,
+  takeSubmittedKeyword,
+  isNewSearchOnPageLoad,
+  markArrivalEntryAsSeen,
+  queryParamsToObject
+} from './util/history';
+import { createQuicklinks, QUICKLINKS_ANALYTICS_TAG } from './util/quicklinks';
 import { autocompleteHide } from './actions/autocomplete';
 import {
   START,
@@ -66,9 +77,38 @@ export default class AddSearchUI {
     this.reduxStore = initRedux(this.settings);
     this.searchFieldInstances = [];
     this.autocompleteContainerIds = [];
+
+    // Quicklinks: load the configuration as early as possible
+    this.quicklinks = createQuicklinks(this.settings.quicklinks, {
+      onRedirect: (keyword, hit) =>
+        sendQuicklinkStats(this.client, keyword, hit.url, QUICKLINKS_ANALYTICS_TAG),
+      log: (event, data) => this.log({ quicklinks: event, ...data })
+    });
+
+    // Any newer search (search-as-you-type, filters, sorting, paging, searchui.search(),
+    // searchui.clear(), back/forward) replaces a submit held while the Quicklinks file loads
+    let searchCount = this.reduxStore.getState().searchCount;
+    this.reduxStore.subscribe(() => {
+      const count = this.reduxStore.getState().searchCount;
+      if (count !== searchCount) {
+        searchCount = count;
+        this.quicklinks.cancelPending();
+      }
+    });
   }
 
   start() {
+    // Where a keyword at page load came from, read before Search UI updates the history
+    const searchPersistence = this.reduxStore.getState().configuration.searchPersistence;
+    const origin = {
+      historyState: window.history.state,
+      // Only a results instance reads the marker, so a search-field-only instance can't use it up
+      submittedKeyword:
+        this.shouldInitializeFromBrowserHistory && searchPersistence === 'session-storage'
+          ? takeSubmittedKeyword()
+          : null
+    };
+
     this.initFromClientSettings();
 
     // Feed analytics manually with the sendStatsEvent function
@@ -87,27 +127,50 @@ export default class AddSearchUI {
 
     // Handle browser history if the user is on a results page (i,e. not just a search field on any page)
     if (this.shouldInitializeFromBrowserHistory) {
+      this.protectArrivalEntry(searchPersistence, origin);
+
+      // Quicklinks apply to a new search read on page load, not to back/forward (popstate)
+      let isPageLoad = true;
       initFromUrlOrBrowserStorage(
         this.client,
         this.reduxStore,
         createFilterObjectFunction,
         (keyword, onResultsScrollTo) => {
-          this.executeSearch(
-            keyword,
-            onResultsScrollTo,
-            false,
-            null,
-            this.settings.fieldForInstantRedirect
-          );
+          const search = () => {
+            this.executeSearch(
+              keyword,
+              onResultsScrollTo,
+              false,
+              null,
+              this.settings.fieldForInstantRedirect
+            );
 
-          // Execute AI answers if enabled
-          keyword &&
-            this.reduxStore.getState().configuration.hasAiAnswers &&
-            this.executeAiAnswers(keyword, false);
+            // Execute AI answers if enabled
+            keyword &&
+              this.reduxStore.getState().configuration.hasAiAnswers &&
+              this.executeAiAnswers(keyword, false);
+          };
+
+          // A new keyword from the URL or session storage may be a Quicklink. Replace the
+          // history entry so that the back button does not redirect again.
+          if (
+            keyword === MATCH_ALL_QUERY ||
+            !isPageLoad ||
+            !isNewSearchOnPageLoad(keyword, searchPersistence, origin)
+          ) {
+            search();
+          } else {
+            this.quicklinks.intercept(keyword, search, {
+              replace: true,
+              beforeRedirect: () =>
+                searchPersistence === 'session-storage' && clearSearchKeywordFromSessionStorage()
+            });
+          }
         },
         this.settings.matchAllQuery,
         this.settings.baseFilters
       );
+      isPageLoad = false;
     }
 
     // FilterStateObserver to update client's filter object when any of the filters change
@@ -138,6 +201,30 @@ export default class AddSearchUI {
     });
   }
 
+  /**
+   * Keep the back button from redirecting again when a new keyword in the URL may be a
+   * Quicklink and the host page set its own history state (see markArrivalEntryAsSeen).
+   */
+  protectArrivalEntry(searchPersistence, origin) {
+    const config = this.reduxStore.getState().configuration;
+    if (
+      !this.quicklinks.enabled ||
+      searchPersistence !== 'url' ||
+      config.updateBrowserHistory === false
+    ) {
+      return;
+    }
+    const keyword = queryParamsToObject(window.location.href)[HISTORY_PARAMETERS.SEARCH];
+    if (!keyword || keyword === MATCH_ALL_QUERY || !isNewSearchOnPageLoad(keyword, 'url', origin)) {
+      return;
+    }
+    // While the file loads it is not known yet whether the keyword is a Quicklink
+    const matcher = this.quicklinks.matcher;
+    if (matcher === null || matcher.lookup(keyword)) {
+      markArrivalEntryAsSeen(keyword, origin.historyState);
+    }
+  }
+
   executeSearch(
     keyword,
     onResultsScrollTo,
@@ -146,6 +233,10 @@ export default class AddSearchUI {
     fieldForInstantRedirectGlobal,
     disableSearch
   ) {
+    // Also covers keywords below minLengthToShowResults, which don't start a search
+    if (typeof keyword !== 'string' || !keyword.startsWith(WARMUP_QUERY_PREFIX)) {
+      this.quicklinks.cancelPending();
+    }
     if (!disableSearch) {
       this.reduxStore.dispatch(
         fetchSearchResultsStory(
@@ -281,7 +372,8 @@ export default class AddSearchUI {
       this.reduxStore,
       conf,
       this.settings.matchAllQuery === true,
-      onSearch
+      onSearch,
+      this.quicklinks
     );
 
     this.searchFieldInstances.push(SearchFieldInstance);
@@ -301,7 +393,8 @@ export default class AddSearchUI {
       (autocompleteState) =>
         this.searchFieldInstances.forEach((searchFieldInstance) =>
           searchFieldInstance.updateComboboxState(autocompleteState)
-        )
+        ),
+      this.quicklinks
     );
 
     if (!autocompleteInstance.isActive || !hasComboboxSource(conf.sources)) {

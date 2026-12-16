@@ -21,8 +21,9 @@ import { registerHelper } from '../../util/handlebars';
 import { fetchAiAnswersResultStory } from '../../actions/aiAnswers';
 
 export default class Autocomplete {
-  constructor(client, reduxStore, hasAiAnswers, conf, onStateHandled) {
+  constructor(client, reduxStore, hasAiAnswers, conf, onStateHandled, quicklinks) {
     this.client = client;
+    this.quicklinks = quicklinks;
     this.reduxStore = reduxStore;
     this.hasAiAnswers = hasAiAnswers;
     this.conf = conf;
@@ -263,16 +264,25 @@ export default class Autocomplete {
     store.dispatch(autocompleteHideAndDropRendering());
     store.dispatch(setKeyword(keyword, true, null, true));
 
-    // Redirect to search results page
-    const searchResultsPageUrl = store.getState().search.searchResultsPageUrl;
-    const searchPersistence = store.getState().configuration.searchPersistence;
-    if (searchResultsPageUrl) {
-      redirectToSearchResultsPage(searchResultsPageUrl, keyword, searchPersistence);
-    }
-    // Search on this page
-    else {
-      store.dispatch(fetchSearchResultsStory(this.client, keyword, null, null, null, store));
-      this.hasAiAnswers && store.dispatch(fetchAiAnswersResultStory(this.client, keyword));
+    const redirectOrSearch = () => {
+      // Redirect to search results page
+      const searchResultsPageUrl = store.getState().search.searchResultsPageUrl;
+      const searchPersistence = store.getState().configuration.searchPersistence;
+      if (searchResultsPageUrl) {
+        redirectToSearchResultsPage(searchResultsPageUrl, keyword, searchPersistence);
+      }
+      // Search on this page
+      else {
+        store.dispatch(fetchSearchResultsStory(this.client, keyword, null, null, null, store));
+        this.hasAiAnswers && store.dispatch(fetchAiAnswersResultStory(this.client, keyword));
+      }
+    };
+
+    // A suggestion that is a Quicklink keyword goes straight to its URL
+    if (this.quicklinks) {
+      this.quicklinks.intercept(keyword, redirectOrSearch);
+    } else {
+      redirectOrSearch();
     }
   }
 

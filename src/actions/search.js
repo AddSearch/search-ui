@@ -53,7 +53,8 @@ export function fetchSearchResultsStory(
       return;
     }
     dispatch({
-      type: SEARCH_FETCH_START
+      type: SEARCH_FETCH_START,
+      keyword
     });
 
     client.search(keyword, (res) => {

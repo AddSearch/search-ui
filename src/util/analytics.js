@@ -81,6 +81,36 @@ export function sendSearchStats(client, keyword, numberOfResults, processingTime
 }
 
 /**
+ * Send a search event for a keyword that redirected to a Quicklink. No search request
+ * runs for these keywords, so this is their only analytics record. Sent at once
+ * (no debounce) because the page is about to navigate. Tagged with analyticsTag
+ * so the searches can be told apart in the dashboard. numberOfResults is 1 (the
+ * destination) so the keyword is not counted as a "No hit" search.
+ */
+export function sendQuicklinkStats(client, keyword, url, tag) {
+  if (collectAnalytics === false) return;
+  const action = 'search';
+  const numberOfResults = 1;
+  const payload = { numberOfResults, quicklink: url };
+  const analyticsKeyword = getAnalyticsKeyword(action, keyword, payload);
+
+  const settings = typeof client.getSettings === 'function' ? client.getSettings() : null;
+  const previousTag = settings ? settings.analyticsTag : undefined;
+  client.setAnalyticsTag(tag);
+  try {
+    client.sendStatsEvent(action, analyticsKeyword, { numberOfResults });
+  } finally {
+    client.setAnalyticsTag(previousTag);
+  }
+  callExternalAnalyticsCallback({
+    action,
+    keyword: analyticsKeyword,
+    numberOfResults,
+    quicklink: url
+  });
+}
+
+/**
  * Send info on autocomplete results to analytics. Supports multiple sources
  */
 let autocompleteStatsTimeout = null;

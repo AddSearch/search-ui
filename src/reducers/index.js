@@ -4,6 +4,7 @@ import filters from './filters';
 import keyword from './keyword';
 import pagination from './pagination';
 import search from './search';
+import searchCount from './searchcount';
 import segmentedsearch from './segmentedsearch';
 import sortby from './sortby';
 import configuration from './configuration';
@@ -17,6 +18,7 @@ const reducer = combineReducers({
   keyword,
   pagination,
   search,
+  searchCount,
   segmentedsearch,
   sortby,
   fieldstats,
