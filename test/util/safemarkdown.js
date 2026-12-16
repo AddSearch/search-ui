@@ -1,4 +1,4 @@
-import assert from 'assert';
+import assert from 'node:assert';
 import { renderSafeMarkdown, safeUrl } from '../../src/util/safemarkdown';
 
 describe('safemarkdown', () => {
@@ -149,7 +149,7 @@ describe('safemarkdown', () => {
     });
 
     it('keeps backslash links only as inert relative paths', () => {
-      const out = renderSafeMarkdown('[a](/\\evil.example) [b](\\\\evil.example)');
+      const out = renderSafeMarkdown(String.raw`[a](/\evil.example) [b](\\evil.example)`);
       const hrefs = [...out.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
       hrefs.forEach((href) => assert.ok(!/^(\/\/|\\|\/\\)/.test(href), href));
     });
