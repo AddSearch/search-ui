@@ -94,6 +94,12 @@ describe('safemarkdown', () => {
       assert.ok(out.includes('rel="noopener noreferrer"'));
     });
 
+    it('keeps anchor links in the same tab', () => {
+      const out = renderSafeMarkdown('[FAQ](#faq)');
+      assert.ok(out.includes('href="#faq"'));
+      assert.ok(!out.includes('target='));
+    });
+
     it('strips javascript links', () => {
       const out = renderSafeMarkdown('[x](javascript:alert(1))');
       assert.ok(!out.includes('javascript:'));

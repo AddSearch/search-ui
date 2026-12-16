@@ -59,7 +59,8 @@ function getPurifier() {
   if (!purifier) {
     purifier = createDOMPurify(window);
     purifier.addHook('afterSanitizeAttributes', (node) => {
-      if (node.tagName === 'A') {
+      // In-page anchors stay in the same tab
+      if (node.tagName === 'A' && !node.getAttribute('href')?.startsWith('#')) {
         node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer');
       }
