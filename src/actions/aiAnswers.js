@@ -10,6 +10,12 @@ export const CLEAR_AI_ANSWERS_RESULT = 'CLEAR_AI_ANSWERS_RESULT';
 export const SET_CURRENT_AI_REQUEST_ID = 'SET_CURRENT_AI_REQUEST_ID';
 export const SET_AI_ANSWERS_QUESTION = 'SET_AI_ANSWERS_QUESTION';
 
+// js-client gives a 4xx status only when the API sent a user-facing message; every other
+// failure, and every failure in older versions, is a 500 with a technical message.
+function getApiErrorMessage({ response, message }) {
+  return response >= 400 && response < 500 && message ? message : null;
+}
+
 // Track current request ID to ignore callbacks from old requests
 let currentRequestId = 0;
 
@@ -43,7 +49,12 @@ export function fetchAiAnswersResultStory(client, keyword) {
       }
 
       if (response.error) {
-        dispatch({ type: AI_ANSWERS_RESULT_ERROR, payload: true });
+        dispatch({
+          type: AI_ANSWERS_RESULT_ERROR,
+          payload: true,
+          errorMessage: getApiErrorMessage(response.error)
+        });
+        dispatch({ type: IS_LOADING_AI_ANSWERS, payload: false });
       } else {
         const aiAnswersResult = createAiAnswersData(response);
         if (!state.aiAnswers.result.id) {
