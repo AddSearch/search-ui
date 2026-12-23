@@ -27,7 +27,7 @@ describe('aianswersresult errors', () => {
   const mount = (conf = {}) => {
     store = initRedux({});
     store.dispatch(setKeyword('shoes'));
-    new AiAnswersresult({}, store, { containerId: 'ai-answers', ...conf });
+    return new AiAnswersresult({}, store, { containerId: 'ai-answers', ...conf });
   };
 
   const search = (...responses) => {
@@ -59,13 +59,13 @@ describe('aianswersresult errors', () => {
   });
 
   [
-    ['an older js-client', errorResponse(500, 'invalid server response')],
-    [
-      'a streaming failure',
-      errorResponse(500, 'Streaming request failed: HTTP error! status: 500')
-    ],
-    ['a 4xx without a message', errorResponse(403, undefined)]
-  ].forEach(([name, response]) => {
+    { name: 'an older js-client', response: errorResponse(500, 'invalid server response') },
+    {
+      name: 'a streaming failure',
+      response: errorResponse(500, 'Streaming request failed: HTTP error! status: 500')
+    },
+    { name: 'a 4xx without a message', response: errorResponse(403, undefined) }
+  ].forEach(({ name, response }) => {
     it(`shows the generic text for ${name}`, () => {
       mount();
       search(response);
