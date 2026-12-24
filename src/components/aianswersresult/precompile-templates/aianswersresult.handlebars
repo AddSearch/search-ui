@@ -41,7 +41,7 @@
       {{! Content to display if there was an error }}
       <div class='error-message'>
         <h2 class='error-message-headline'>Unable to generate AI Answer at this time.</h2>
-        <p class='error-message-text'></p>We apologize for the inconvenience. Please try again later.</p>
+        <p class='error-message-text'>{{#if errorMessage}}{{errorMessage}}{{else}}We apologize for the inconvenience. Please try again later.{{/if}}</p>
       </div>
     {{else}}
       {{#if isResultLoading}}

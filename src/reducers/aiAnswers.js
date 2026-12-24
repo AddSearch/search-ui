@@ -19,6 +19,7 @@ const initialState = {
   },
   loading: false,
   error: false,
+  errorMessage: null,
   sentiment: 'neutral',
   answerExpanded: false,
   hidden: false,
@@ -66,7 +67,8 @@ export default function aiAnswers(state = initialState, action) {
     case AI_ANSWERS_RESULT_ERROR:
       return {
         ...state,
-        error: action.payload
+        error: action.payload,
+        errorMessage: action.errorMessage || null
       };
 
     case SET_AI_ANSWERS_SENTIMENT:
